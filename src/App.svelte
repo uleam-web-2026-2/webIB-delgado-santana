@@ -1,6 +1,6 @@
 
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { supabase } from './lib/supabase';
   import { cambiarEstadoSolicitud } from './solicitudes';
   import Formulario from './Formulario.svelte';
@@ -85,11 +85,43 @@
     }
   }
 
+  // Enrutador por hash: #/solicitudes/10 permite abrir un detalle directamente.
+  // Se mantiene la misma página; no hace falta una biblioteca de rutas.
+  function idDetalleEnRuta(): number | null {
+    const coincidencia = /^#\/solicitudes\/([1-9]\d*)$/.exec(window.location.hash);
+    if (!coincidencia) return null;
+
+    const id = Number(coincidencia[1]);
+    return Number.isSafeInteger(id) ? id : null;
+  }
+
+  async function sincronizarRuta(): Promise<void> {
+    const id = idDetalleEnRuta();
+    if (id === null) {
+      detalle = null;
+      return;
+    }
+
+    // La ruta puede existir sin sesión; se atiende después de iniciar sesión.
+    if (!sesionIniciada || detalle?.id === id) return;
+    await consultarDetalle(id);
+  }
+
+  function cerrarDetalle(): void {
+    detalle = null;
+    window.location.hash = '/';
+  }
+
   // FASE 2: Supabase Auth conserva la sesión en el navegador.
   // Al abrir Patafiel comprobamos que la sesión sigue siendo válida.
   onMount(() => {
     filtroEstado = leerFiltro();
+
+    const alCambiarHash = () => { void sincronizarRuta(); };
+    window.addEventListener('hashchange', alCambiarHash);
     void comprobarSesion();
+
+    return () => window.removeEventListener('hashchange', alCambiarHash);
   });
 
   function limpiarVistaSinSesion(): void {
@@ -160,6 +192,7 @@
       correo = datosUsuario.user.email ?? correo;
       sesionIniciada = true;
       await cargarSolicitudes();
+      await sincronizarRuta();
 
     } catch (error) {
       console.error('Error comprobando la sesión:', error);
@@ -187,6 +220,7 @@
       sesionIniciada = true;
       contrasena = '';
       await cargarSolicitudes();
+      await sincronizarRuta();
 
     } catch (error) {
       console.error('Error al iniciar sesión:', error);
@@ -199,6 +233,7 @@
       // Solo cierra esta sesión; no todas las sesiones del usuario.
       const { error } = await supabase.auth.signOut({ scope: 'local' });
       limpiarVistaSinSesion();
+      window.location.hash = '/';
       contrasena = '';
       mensaje = error
         ? 'Se cerró la sesión local, pero no se confirmó la revocación remota.'
@@ -267,32 +302,52 @@
   }
 
   // Consultar una solicitud y sus comprobantes.
-  async function abrirDetalle(id: number) {
+  // Se usa tanto al pulsar Ver detalle como al abrir una ruta #/solicitudes/:id.
+  async function consultarDetalle(id: number): Promise<boolean> {
     mensaje = '';
 
-    const { data, error } = await supabase
-      .from('solicitudes_cuidado')
-      .select(`
-        *,
-        mascotas (nombre, raza),
-        comprobantes_pago (
-          id,
-          solicitud_id,
-          numero_comprobante,
-          archivo_url,
-          estado_pago,
-          creado
-        )
-      `)
-      .eq('id', id)
-      .single();
+    try {
+      const { data, error } = await supabase
+        .from('solicitudes_cuidado')
+        .select(`
+          *,
+          mascotas (nombre, raza),
+          comprobantes_pago (
+            id,
+            solicitud_id,
+            numero_comprobante,
+            archivo_url,
+            estado_pago,
+            creado
+          )
+        `)
+        .eq('id', id)
+        .single();
 
-    if (error) {
-      mensaje = 'Error al abrir el detalle: ' + error.message;
-      return;
+      if (error || !data) {
+        detalle = null;
+        mensaje = 'Error al abrir el detalle: ' +
+          (error?.message ?? 'No se encontró la solicitud.');
+        return false;
+      }
+
+      detalle = data as DetalleSolicitud;
+      await tick();
+      document.getElementById('detalle-solicitud')?.scrollIntoView({ block: 'start' });
+      return true;
+    } catch (error) {
+      console.error('Error de conexión al abrir detalle:', error);
+      detalle = null;
+      mensaje = 'No se pudo abrir el detalle. Revisa tu conexión.';
+      return false;
     }
+  }
 
-    detalle = data as DetalleSolicitud;
+  async function abrirDetalle(id: number): Promise<void> {
+    const cargado = await consultarDetalle(id);
+    if (cargado) {
+      window.location.hash = `/solicitudes/${id}`;
+    }
   }
 
   // FASE 5: cuando la petición no modifica filas, averiguamos si el
@@ -554,7 +609,7 @@
     {/if}
 
     {#if detalle}
-      <section>
+      <section id="detalle-solicitud">
         <h2>Detalle de solicitud #{detalle.id}</h2>
 
         <p>
@@ -598,7 +653,7 @@
           <p>Esta solicitud todavía no tiene comprobantes.</p>
         {/each}
 
-        <button onclick={() => detalle = null}>
+        <button onclick={cerrarDetalle}>
           Cerrar detalle
         </button>
       </section>
