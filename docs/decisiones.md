@@ -113,3 +113,44 @@ Sin embargo, las respuestas GET almacenadas anteriormente por el evento `fetch` 
 En una computadora compartida, esto representa un riesgo de privacidad, porque podrían conservarse copias de información de solicitudes de cuidado después de cerrar sesión.
 
 Por esta razón, sería recomendable implementar una estrategia para eliminar las respuestas sensibles almacenadas en caché al cerrar sesión, sin eliminar los archivos necesarios para abrir la aplicación.
+
+
+### D4 · Fecha de los datos guardados
+
+**1. ¿Por qué se decidió mostrar la fecha de la copia?**
+
+Se decidió incorporar un aviso que informe al usuario cuándo Patafiel está utilizando información almacenada previamente en lugar de datos actualizados desde Supabase.
+
+Esta funcionalidad permite identificar que las solicitudes mostradas pueden no reflejar los cambios más recientes realizados por otros usuarios.
+
+La fecha y hora corresponden al momento en que se obtuvo y guardó la respuesta, no al momento en que se muestra nuevamente.
+
+**2. ¿Cómo se obtiene y comunica la fecha?**
+
+En `public/sw.js`, la función `traerYGuardar()` utiliza `new Date().toISOString()` para registrar la fecha y hora de cada respuesta correcta.
+
+La información se almacena junto con la respuesta mediante la cabecera `X-Patafiel-Guardado`.
+
+Cuando falla una consulta GET y existe una copia disponible, el Service Worker recupera esa fecha y envía un mensaje a la aplicación utilizando `postMessage()`.
+
+En `src/App.svelte`, se escucha el mensaje `PATAFIEL_ESTADO_COPIA` y se muestra un aviso mediante un elemento con `role="status"`.
+
+Este mecanismo permite comunicar el origen de los datos sin modificar la estructura de las respuestas de Supabase.
+
+**3. ¿Qué ocurre cuando vuelve la conexión?**
+
+Cuando el usuario recupera internet y actualiza las solicitudes, el Service Worker intenta obtener una respuesta nueva desde Supabase.
+
+Si la consulta se completa correctamente, se informa a la aplicación que los datos provienen de la red y se elimina el aviso de copia guardada.
+
+Durante las pruebas se comprobó que el aviso apareció en modo Offline y desapareció después de recuperar la conexión.
+
+**4. ¿Qué limitaciones presenta esta implementación?**
+
+El aviso funciona cuando existe una sesión activa y una respuesta GET previamente almacenada.
+
+Si el usuario recarga completamente Patafiel sin internet, la validación de sesión puede fallar y evitar que se muestre el listado.
+
+Además, las respuestas almacenadas pueden contener información sensible, por lo que sería recomendable implementar una estrategia de limpieza de caché asociada al cierre de sesión.
+
+La implementación no permite guardar operaciones de escritura para sincronizarlas posteriormente.

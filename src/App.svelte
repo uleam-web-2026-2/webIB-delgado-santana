@@ -34,6 +34,34 @@
   let solicitudes = $state<SolicitudListado[]>([]);
   let detalle = $state<DetalleSolicitud | null>(null);
 
+  // Reto semana 13: fechas de respuestas de solicitudes recuperadas de la caché.
+  type AvisoServiceWorker = {
+    tipo?: string;
+    origen?: 'cache' | 'red';
+    url?: string;
+    guardado?: string;
+  };
+
+  let fechasCopias = $state<Record<string, string>>({});
+
+  // Si hay varias respuestas antiguas, muestra la fecha de la más antigua.
+  // La hora viene del momento en que el Service Worker la guardó.
+  let avisoCopia = $derived.by(() => {
+    const fechas = Object.values(fechasCopias)
+      .map(fecha => Date.parse(fecha))
+      .filter(fecha => Number.isFinite(fecha));
+
+    if (fechas.length === 0) return '';
+
+    const fechaOriginal = new Date(Math.min(...fechas));
+    const textoFecha = new Intl.DateTimeFormat('es-EC', {
+      dateStyle: 'short',
+      timeStyle: 'short'
+    }).format(fechaOriginal);
+
+    return `Sin conexión. Mostrando una copia guardada el ${textoFecha}.`;
+  });
+
   const nombresEstado: Record<EstadoSolicitud, string> = {
     pendiente_pago: 'Pendiente de pago',
     pago_por_verificar: 'Pago por verificar',
@@ -119,9 +147,36 @@
 
     const alCambiarHash = () => { void sincronizarRuta(); };
     window.addEventListener('hashchange', alCambiarHash);
+
+    // El Service Worker identifica las respuestas guardadas: no usamos
+    // navigator.onLine para inventar si los datos se obtuvieron de la caché.
+    const alMensajeDeCache = (evento: MessageEvent) => {
+      const aviso = evento.data as AvisoServiceWorker | null;
+      if (!aviso || aviso.tipo !== 'PATAFIEL_ESTADO_COPIA' ||
+          typeof aviso.url !== 'string') return;
+
+      if (aviso.origen === 'cache' && typeof aviso.guardado === 'string' &&
+          Number.isFinite(Date.parse(aviso.guardado))) {
+        fechasCopias = { ...fechasCopias, [aviso.url]: aviso.guardado };
+      } else if (aviso.origen === 'red') {
+        const nuevasFechas = { ...fechasCopias };
+        delete nuevasFechas[aviso.url];
+        fechasCopias = nuevasFechas;
+      }
+    };
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', alMensajeDeCache);
+    }
+
     void comprobarSesion();
 
-    return () => window.removeEventListener('hashchange', alCambiarHash);
+    return () => {
+      window.removeEventListener('hashchange', alCambiarHash);
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.removeEventListener('message', alMensajeDeCache);
+      }
+    };
   });
 
   function limpiarVistaSinSesion(): void {
@@ -129,6 +184,7 @@
     solicitudes = [];
     detalle = null;
     guardandoEstado = null;
+    fechasCopias = {};
   }
 
   function esErrorDeAutenticacion(status: number | undefined): boolean {
@@ -480,6 +536,10 @@
 <main>
   <h1>Solicitudes de cuidado</h1>
 
+  {#if sesionIniciada && avisoCopia}
+    <p role="status" class="aviso-copia">{avisoCopia}</p>
+  {/if}
+
   {#if !sesionIniciada}
     <section>
       <h2>Iniciar sesión</h2>
@@ -675,3 +735,14 @@
 <footer>
   <p>© 2026 Patafiel - Sistema de Gestión de Cuidado Animal</p>
 </footer>
+
+<style>
+  .aviso-copia {
+    padding: 0.75rem 1rem;
+    border: 1px solid #8050ac;
+    border-radius: 0.4rem;
+    background: #f4edfc;
+    color: #42166d;
+  }
+</style>
+
