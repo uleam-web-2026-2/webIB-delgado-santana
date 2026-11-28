@@ -90,3 +90,12 @@ La fecha y hora mostradas corresponden al momento en que se almacenó la respues
 Esto permite distinguir entre información obtenida desde Supabase y copias utilizadas cuando no existe conexión, mejorando la transparencia de la aplicación.
 
 Las pruebas confirmaron que el aviso aparece al recuperar datos guardados y desaparece cuando vuelve a utilizarse una respuesta actualizada.
+
+
+### Resumen de resultados
+
+| Estado de conexión | Qué mostró Patafiel | Resultado |
+|---|---|---|
+| Con internet | Se mostraron las solicitudes obtenidas desde Supabase, sin el aviso de copia guardada. | La aplicación consultó información desde la red. |
+| Sin internet | Se mostraron las solicitudes previamente almacenadas y el aviso: "Sin conexión. Mostrando una copia guardada el 28/11/26, 5:08 a. m.". | El Service Worker recuperó una respuesta GET desde Cache Storage y comunicó su fecha de guardado. |
+| Al recuperar internet | Se actualizaron las solicitudes desde Supabase y desapareció el aviso de copia guardada. | La aplicación volvió a obtener información desde la red. |

@@ -76,6 +76,14 @@ Las operaciones de escritura, como cancelar una solicitud, no se guardan en cach
 | Escrituras | Directamente a la red, sin caché | Operaciones como cancelar una solicitud utilizan peticiones que modifican información. El Service Worker no intercepta las peticiones distintas de GET, evitando presentar un cambio como exitoso cuando no se ha confirmado en Supabase. |
 
 
+**Control de versiones del Service Worker**
+
+En Patafiel se utiliza `clients.claim()` dentro del evento `activate` para que el Service Worker recién activado pueda tomar el control de las páginas abiertas que estén dentro de su alcance, sin esperar a una navegación adicional.
+
+Esta decisión facilita la activación de las versiones nuevas del Service Worker. Sin embargo, es necesario comprobar que los recursos utilizados por la página sean compatibles con la nueva versión.
+
+Durante las pruebas se observó que una versión nueva permanecía esperando su activación. Se utilizó la opción `skipWaiting` de Chrome DevTools para continuar con la comprobación. No se agregó una llamada automática a `skipWaiting()` en el código.
+
 ### D3 · Lo que ve el usuario sin red
 
 **1. Con una sola visita, ¿qué ve sin red? ¿Por qué?**
@@ -154,3 +162,20 @@ Si el usuario recarga completamente Patafiel sin internet, la validación de ses
 Además, las respuestas almacenadas pueden contener información sensible, por lo que sería recomendable implementar una estrategia de limpieza de caché asociada al cierre de sesión.
 
 La implementación no permite guardar operaciones de escritura para sincronizarlas posteriormente.
+
+
+**5. ¿Qué archivos se modificaron para implementar el reto?**
+
+Los archivos principales modificados fueron:
+
+- `public/sw.js`: se incorporó el registro de la fecha de guardado mediante la cabecera `X-Patafiel-Guardado` y la comunicación con la página utilizando `postMessage()`.
+- `src/App.svelte`: se agregó la recepción del mensaje `PATAFIEL_ESTADO_COPIA` y la presentación del aviso con `role="status"`.
+
+Adicionalmente, se actualizaron los siguientes archivos de documentación:
+
+- `docs/taller13/reto.md`: descripción de la implementación, pruebas y resultados.
+- `docs/decisiones.md`: justificación de las decisiones técnicas.
+- `docs/taller13/capturas/reto_sin_red.png`: evidencia del aviso sin conexión.
+- `docs/taller13/capturas/reto_con_red.png`: evidencia de la aplicación al recuperar internet.
+
+No fue necesario instalar bibliotecas adicionales.
