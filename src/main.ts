@@ -1,13 +1,15 @@
 import './app.css'
 import { mount } from 'svelte'
-import App from './App.svelte'
+import PatafielShell from './PatafielShell.svelte'
 
-
-const app = mount(App, {
+const app = mount(PatafielShell, {
   target: document.getElementById('app')!,
 })
-// Registramos el Service Worker solo en producción.
+
+// Conservamos el registro del Service Worker de la rama taller13.
+// IMPORTANTE: revisar la estrategia de caché de datos privados antes del despliegue.
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
-  navigator.serviceWorker.register('/sw.js');
+  navigator.serviceWorker.register('/sw.js')
 }
+
 export default app
