@@ -28,10 +28,11 @@
   let rangoExperiencia = $state('');
   let tamanosSeleccionados = $state<string[]>([]);
   let serviciosSeleccionados = $state<string[]>([]);
+  const serviciosPermitidos = new Set(['paseos', 'domicilio_cuidador']);
   let descripcion = $state('');
   let sigueIndicaciones = $state(false);
   let reportaIncidentes = $state(false);
-  let referenciaDisponible = $state('no');
+
   let motivo = $state('');
   let aceptaNormas = $state(false);
 
@@ -71,7 +72,7 @@
     error = '';
     if (!['si','no'].includes(experienciaPrevia) ||
         !['sin_experiencia','menos_1','de_1_a_3','mas_3'].includes(rangoExperiencia) ||
-        !tamanosSeleccionados.length || !serviciosSeleccionados.length ||
+        !tamanosSeleccionados.length || !serviciosSeleccionados.length || serviciosSeleccionados.some(servicio => !serviciosPermitidos.has(servicio)) ||
         descripcion.trim().length < 15) {
       error = 'Completa tu experiencia (mínimo 15 caracteres), los tamaños y los servicios que ofreces.';
       return;
@@ -105,7 +106,7 @@
     descripcion = '';
     sigueIndicaciones = false;
     reportaIncidentes = false;
-    referenciaDisponible = 'no';
+
     motivo = '';
     aceptaNormas = false;
     paso = 1;
@@ -181,7 +182,7 @@
     if (rol === 'cuidador') {
       if (!validarPaso1Cuidador()) { paso = 1; return; }
       if (!experienciaPrevia || !rangoExperiencia || !tamanosSeleccionados.length ||
-          !serviciosSeleccionados.length || descripcion.trim().length < 15) {
+          !serviciosSeleccionados.length || serviciosSeleccionados.some(servicio => !serviciosPermitidos.has(servicio)) || descripcion.trim().length < 15) {
         error = 'Completa las preguntas sobre tu experiencia.';
         paso = 2;
         return;
@@ -211,7 +212,7 @@
           descripcion: descripcion.trim(),
           sigue_indicaciones: sigueIndicaciones,
           reporta_incidentes: reportaIncidentes,
-          referencia_disponible: referenciaDisponible === 'si',
+
           motivo: motivo.trim(), acepta_normas: aceptaNormas
         });
       }
@@ -394,10 +395,15 @@
             </fieldset>
             <fieldset class="grupo-opciones">
               <legend>¿Qué servicios deseas ofrecer?</legend>
-              <div class="opciones">
-                <label><input type="checkbox" value="paseos" bind:group={serviciosSeleccionados} /> Paseos</label>
-                <label><input type="checkbox" value="domicilio_cliente" bind:group={serviciosSeleccionados} /> Cuidado en casa del cliente</label>
-                <label><input type="checkbox" value="domicilio_cuidador" bind:group={serviciosSeleccionados} /> Cuidado en mi hogar</label>
+              <div class="opciones opciones-servicio">
+                <label class="opcion-servicio">
+                  <input type="checkbox" value="paseos" bind:group={serviciosSeleccionados} />
+                  <span>Paseos de perros</span>
+                </label>
+                <label class="opcion-servicio">
+                  <input type="checkbox" value="domicilio_cuidador" bind:group={serviciosSeleccionados} />
+                  <span>Cuidado en mi domicilio</span>
+                </label>
               </div>
             </fieldset>
             <label for="descripcion">Cuéntanos brevemente tu experiencia con perros</label>
@@ -410,10 +416,6 @@
             <p class="instruccion">Antes de comenzar, necesitamos confirmar que cuidarás a los perros con responsabilidad.</p>
             <label class="check-edad"><input type="checkbox" bind:checked={sigueIndicaciones} /><span>Me comprometo a seguir las indicaciones del dueño sobre el cuidado de su perro.</span></label>
             <label class="check-edad"><input type="checkbox" bind:checked={reportaIncidentes} /><span>Me comprometo a comunicar inmediatamente al dueño cualquier incidente.</span></label>
-            <label for="referencia">¿Puedes proporcionar una referencia personal? (opcional)</label>
-            <select id="referencia" bind:value={referenciaDisponible}>
-              <option value="no">No por ahora</option><option value="si">Sí, si me la solicitan</option>
-            </select>
             <label for="motivo">¿Por qué quieres ser cuidador en PATAFIEL?</label>
             <textarea id="motivo" rows="3" maxlength="500" minlength="15" bind:value={motivo} placeholder="Cuéntanos brevemente qué te motiva..." required></textarea>
             <label class="check-edad"><input type="checkbox" bind:checked={aceptaNormas} required /><span>Acepto las normas de cuidado y responsabilidad de PATAFIEL.</span></label>
@@ -503,6 +505,12 @@
   .opciones { display: flex; flex-wrap: wrap; gap: 9px 12px; padding-top: 5px; }
   .opciones label { display: inline-flex !important; align-items: center; gap: 6px; margin: 0 !important; font-weight: 500 !important; color: #345c52; }
   .opciones input, .check-edad input { accent-color: #237c78; }
+  .opciones-servicio { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding-top: 7px; }
+  .opciones-servicio .opcion-servicio { display: flex !important; align-items: center; gap: 10px; min-height: 54px; margin: 0 !important; padding: 10px 12px; border: 1px solid #d3e4db; border-radius: 10px; background: #f6faf7; color: #223c38; font-size: 13px; font-weight: 600 !important; line-height: 1.4; cursor: pointer; }
+  .opciones-servicio .opcion-servicio:hover { border-color: #237c78; background: #e6f3ed; }
+  .opciones-servicio .opcion-servicio:has(input:checked) { border-color: #237c78; background: #e6f3ed; }
+  .opciones-servicio .opcion-servicio input[type='checkbox'] { appearance: auto; -webkit-appearance: checkbox; flex: 0 0 16px; width: 16px; height: 16px; min-width: 16px; margin: 0; padding: 0; border: 0; box-shadow: none; accent-color: #237c78; }
+  @media(max-width: 540px) { .opciones-servicio { grid-template-columns: 1fr; } }
   .check-edad { line-height: 1.4; }
   .nota-privacidad { font-size: 11px; color: #70857a; line-height: 1.5; margin: 5px 0; }
   .instruccion { font-size: 13px; color: #617b70; line-height: 1.6; }

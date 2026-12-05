@@ -16,7 +16,16 @@
   let error = $state('');
   let revision = 0;
 
+  // PATAFIEL_FIX_PESTANAS_V1: recordamos el ID, no el objeto de sesion.
+  let perfilYaSolicitado = false;
+  let idPerfilSolicitado: string | null = null;
+
   async function cargarPerfil(persona: User | null) {
+    // Evita repetir la consulta y desmontar el panel con SIGNED_IN/TOKEN_REFRESHED.
+    const idCuenta = persona?.id ?? null;
+    if (perfilYaSolicitado && idPerfilSolicitado === idCuenta) return;
+    perfilYaSolicitado = true;
+    idPerfilSolicitado = idCuenta;
     const solicitud = ++revision;
     rol = null;
     error = '';
