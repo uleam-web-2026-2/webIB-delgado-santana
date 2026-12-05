@@ -3,8 +3,9 @@
   import type { User } from '@supabase/supabase-js';
   import { supabase } from './lib/supabase';
   import { prepararRuta, cambiarRuta, rutaDeAcceso } from './lib/navegacionPatafiel';
-  import App from './App.svelte';
+  import SolicitudesPatafiel from './SolicitudesPatafiel.svelte';
   import MisPerros from './MisPerros.svelte';
+  import BuscarCuidadores from './BuscarCuidadores.svelte';
 
   let { usuario }: { usuario: User } = $props();
 
@@ -121,7 +122,7 @@
             <button class="boton boton-claro" onclick={() => navegar('#/cliente/perros')}>Mis perros <span aria-hidden="true">↗</span></button>
             <button class="boton boton-outline" onclick={() => navegar('#/cliente/cuidadores')}>Explorar cuidadores <span aria-hidden="true">→</span></button>
           </div>
-          <p class="hero-nota">Las contrataciones aún están en desarrollo.</p>
+          <p class="hero-nota">Las solicitudes ya pueden enviarse. El pago y el chat se habilitarán en otra etapa.</p>
         </div>
         <div class="hero-foto" aria-label="Fotografía de un perro">
           {#if fotoDisponible}
@@ -186,7 +187,7 @@
       </section>
 
       <section class="como-section" aria-labelledby="como-titulo">
-        <div class="como-intro"><p class="eyebrow">PASO A PASO</p><h2 id="como-titulo">Una experiencia sencilla</h2><p>El proceso completo estará disponible cuando terminemos los módulos de contratación.</p></div>
+        <div class="como-intro"><p class="eyebrow">PASO A PASO</p><h2 id="como-titulo">Una experiencia sencilla</h2><p>Ya puedes enviar solicitudes y acordar un precio con el cuidador.</p></div>
         <ol class="pasos">
           <li><span>1</span><strong>Registra a tu perro</strong><p>Completa su información básica.</p></li>
           <li><span>2</span><strong>Elige un cuidador</strong><p>Revisa perfiles y disponibilidad.</p></li>
@@ -196,8 +197,7 @@
 
     {:else if ruta === '#/cliente/solicitudes'}
       <button class="volver" onclick={() => navegar('#/cliente/inicio')}>← Volver al inicio</button>
-      <section class="pagina-titulo"><p class="eyebrow">TUS SERVICIOS</p><h1>Mis solicitudes</h1><p>Consulta las solicitudes existentes. Más adelante integraremos aquí el proceso de contratación.</p></section>
-      <div class="solicitudes-antiguas"><App /></div>
+      <SolicitudesPatafiel rol="cliente" />
 
     {:else if ruta === '#/cliente/perros'}
       <button class="volver" onclick={() => navegar('#/cliente/inicio')}>← Volver al inicio</button>
@@ -205,8 +205,7 @@
 
     {:else if ruta === '#/cliente/cuidadores'}
       <button class="volver" onclick={() => navegar('#/cliente/inicio')}>← Volver al inicio</button>
-      <section class="pagina-titulo"><p class="eyebrow">ENCUENTRA AYUDA</p><h1>Buscar cuidadores</h1><p>Aquí podrás descubrir cuidadores disponibles para paseos y cuidado en su propio domicilio.</p></section>
-      <section class="pendiente"><span class="pendiente-icono">🔎</span><h2>Estamos preparando la búsqueda</h2><p>El listado de cuidadores y el filtro de disponibilidad todavía no están implementados. No se mostrarán perfiles o calificaciones inventadas.</p><button class="boton boton-oscuro" onclick={() => navegar('#/cliente/inicio')}>Volver al inicio →</button></section>
+      <BuscarCuidadores usuarioAuthId={usuario.id} onVerSolicitudes={() => navegar('#/cliente/solicitudes')} />
 
     {:else if ruta === '#/cliente/perfil'}
       <button class="volver" onclick={() => navegar('#/cliente/inicio')}>← Volver al inicio</button>
