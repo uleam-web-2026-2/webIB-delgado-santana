@@ -26,9 +26,8 @@
   let perroId = $state('');
   let modalidad = $state<Modalidad>('paseos');
   let fechaInicio = $state('');
-  let fechaFin = $state('');
-  let horaInicio = $state('09:00');
-  let horaFin = $state('10:00');
+  let horaInicio = $state('');
+  let horaFin = $state('');
   let indicaciones = $state('');
 
   // Todas las fechas y horas se interpretan en Ecuador (UTC-5).
@@ -51,14 +50,83 @@
     if (!fi || !ff || !hi || !hf) return 0;
     return (Date.parse(`${ff}T${hf}:00Z`) - Date.parse(`${fi}T${hi}:00Z`)) / 60000;
   }
-  const hoy = $state(partesEcuador().fecha);
+  // Los límites se actualizan usando la hora de Ecuador.
+  // Se permite elegir cualquier minuto; para hoy sugerimos el próximo minuto,
+  // ya que Supabase exige que el inicio sea posterior a la hora actual.
+  let hoy = $state(partesEcuador().fecha);
+  let horaMinimaHoy = $state('00:00');
   const ultimoDia = $derived(masDias(hoy, 7));
-  const limiteFin = $derived(masDias(fechaInicio || hoy, 7));
-  const duracionMinutos = $derived(minutosEntreFechas(fechaInicio, horaInicio, modalidad === 'paseos' ? fechaInicio : fechaFin, horaFin));
+  const horaMinimaInicio = $derived(fechaInicio === hoy ? horaMinimaHoy : '00:00');
+  const horaMinimaFin = $derived(sumarMinutos(horaInicio, 15) || '23:59');
+
+  function convertirMinutos(hora: string): number {
+    const coincidencia = /^(\d{2}):(\d{2})$/.exec(hora);
+    if (!coincidencia) return NaN;
+    return Number(coincidencia[1]) * 60 + Number(coincidencia[2]);
+  }
+  function formatoHora(total: number): string {
+    return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+  }
+  function sumarMinutos(hora: string, cantidad: number): string | null {
+    const base = convertirMinutos(hora);
+    const total = base + cantidad;
+    return Number.isFinite(total) && total < 1440 ? formatoHora(total) : null;
+  }
+  function proximaHoraDisponible(): { fecha: string; hora: string } {
+    const ahora = partesEcuador();
+    const siguienteMinuto = convertirMinutos(ahora.hora) + 1;
+    // Se requieren al menos 15 minutos antes de medianoche.
+    // En los últimos minutos del día se propone mañana a las 09:00.
+    if (siguienteMinuto > 1424) {
+      return { fecha: masDias(ahora.fecha, 1), hora: '09:00' };
+    }
+    return { fecha: ahora.fecha, hora: formatoHora(siguienteMinuto) };
+  }
+  // Ambas modalidades se realizan dentro de una misma fecha.
+  // Si cambia el inicio, mantener un fin posterior sin pasar de medianoche.
+  function ajustarFinal(): void {
+    if (!horaFin || horaFin <= horaInicio) {
+      horaFin = sumarMinutos(horaInicio, 60) ?? sumarMinutos(horaInicio, 15) ?? '';
+    }
+  }
+  function sincronizarHorarioActual(): void {
+    const ahora = partesEcuador();
+    const proximo = proximaHoraDisponible();
+    hoy = ahora.fecha;
+    horaMinimaHoy = proximo.fecha === hoy ? proximo.hora : '23:59';
+
+    if (!fechaInicio || fechaInicio < hoy || fechaInicio > masDias(hoy, 7) ||
+        (fechaInicio === hoy && proximo.fecha !== hoy)) {
+      fechaInicio = proximo.fecha;
+      horaInicio = proximo.hora;
+      horaFin = sumarMinutos(horaInicio, 60) ?? sumarMinutos(horaInicio, 15) ?? '10:00';
+      return;
+    }
+    // Nunca cambia un horario futuro elegido por el usuario; solo corrige uno vencido.
+    if (fechaInicio === hoy && horaInicio < horaMinimaHoy) {
+      horaInicio = horaMinimaHoy;
+      ajustarFinal();
+    }
+  }
+  function alCambiarFechaInicio(): void {
+    sincronizarHorarioActual();
+    if (fechaInicio === hoy && horaInicio < horaMinimaHoy) horaInicio = horaMinimaHoy;
+    ajustarFinal();
+  }
+  function alCambiarHoraInicio(): void {
+    sincronizarHorarioActual();
+    if (fechaInicio === hoy && horaInicio < horaMinimaHoy) horaInicio = horaMinimaHoy;
+    if (horaInicio > '23:44') horaInicio = '23:44';
+    ajustarFinal();
+  }
+  function alCambiarHoraFin(): void {
+    if (horaFin <= horaInicio) {
+      horaFin = sumarMinutos(horaInicio, 60) ?? sumarMinutos(horaInicio, 15) ?? '';
+    }
+  }
+  const duracionMinutos = $derived(minutosEntreFechas(fechaInicio, horaInicio, fechaInicio, horaFin));
   const resumenDuracion = $derived(duracionMinutos > 0
-    ? (duracionMinutos < 1440
-      ? `${Math.floor(duracionMinutos / 60)} h ${duracionMinutos % 60 ? `${duracionMinutos % 60} min` : ''}`.trim()
-      : `${Math.floor(duracionMinutos / 1440)} día(s) y ${Math.floor((duracionMinutos % 1440) / 60)} h`)
+    ? `${Math.floor(duracionMinutos / 60)} h ${duracionMinutos % 60 ? `${duracionMinutos % 60} min` : ''}`.trim()
     : 'Selecciona un horario válido');
 
   const servicios = $derived(
@@ -77,9 +145,14 @@
   );
 
   onMount(() => {
-    fechaInicio = partesEcuador().fecha;
-    fechaFin = partesEcuador().fecha;
     modalidad = aceptaPaseos ? 'paseos' : 'domicilio_cuidador';
+    sincronizarHorarioActual();
+    // Al volver a la pestaña y cada 30 s se revisa si la hora escogida venció.
+    const temporizador = window.setInterval(sincronizarHorarioActual, 30_000);
+    const alVolver = () => sincronizarHorarioActual();
+    const alMostrar = () => { if (!document.hidden) sincronizarHorarioActual(); };
+    window.addEventListener('focus', alVolver);
+    document.addEventListener('visibilitychange', alMostrar);
     let vivo = true;
     async function cargarPerros() {
       try {
@@ -98,23 +171,20 @@
       }
     }
     void cargarPerros();
-    return () => { vivo = false; };
+    return () => {
+      vivo = false;
+      window.clearInterval(temporizador);
+      window.removeEventListener('focus', alVolver);
+      document.removeEventListener('visibilitychange', alMostrar);
+    };
   });
 
   async function enviar(evento: SubmitEvent) {
     evento.preventDefault();
     if (guardando) return;
     error = '';
-    if (!perroId || !fechaInicio || !fechaFin || !horaInicio || !horaFin) {
-      error = 'Selecciona tu perro, las fechas y las dos horas.';
-      return;
-    }
-    if (fechaFin < fechaInicio) {
-      error = 'La fecha de fin debe ser igual o posterior a la de inicio.';
-      return;
-    }
-    if (modalidad === 'paseos' && fechaFin !== fechaInicio) {
-      error = 'Un paseo se realiza en un solo día.';
+    if (!perroId || !fechaInicio || !horaInicio || !horaFin) {
+      error = 'Selecciona tu perro, la fecha y las dos horas.';
       return;
     }
     const ahora = partesEcuador();
@@ -122,13 +192,12 @@
       error = 'Solo puedes solicitar servicios desde hoy hasta 7 días después.';
       return;
     }
-    if (fechaFin > masDias(fechaInicio, 7)) {
-      error = 'La duración máxima de esta versión es de 7 días.';
+    if (fechaInicio === ahora.fecha && horaInicio <= ahora.hora) {
+      error = 'La hora de inicio ya pasó. Selecciona un horario posterior a la hora actual de Ecuador.';
       return;
     }
-    if (duracionMinutos <= 0 || duracionMinutos > 7 * 24 * 60 ||
-        (fechaInicio === ahora.fecha && horaInicio <= ahora.hora)) {
-      error = 'Revisa las horas: inicio futuro y fin posterior al inicio (máximo 7 días).';
+    if (duracionMinutos <= 0) {
+      error = 'La hora de finalización debe ser posterior al inicio.';
       return;
     }
     guardando = true;
@@ -138,7 +207,7 @@
         p_mascota_id: Number(perroId),
         p_modalidad: modalidad,
         p_fecha_inicio: fechaInicio,
-        p_fecha_fin: modalidad === 'paseos' ? fechaInicio : fechaFin,
+        p_fecha_fin: fechaInicio, // La API conserva el parámetro, pero ambas modalidades son del mismo día.
         p_mensaje: indicaciones.trim(),
         p_hora_inicio: horaInicio,
         p_hora_fin: horaFin
@@ -183,33 +252,31 @@
             </select>
           </label>
           <label>Modalidad
-            <select bind:value={modalidad} required onchange={() => { if (modalidad === 'paseos') fechaFin = fechaInicio; }}>
+            <select bind:value={modalidad} required>
               {#if aceptaPaseos}<option value="paseos">Paseo de perros</option>{/if}
               {#if aceptaDomicilio}<option value="domicilio_cuidador">Cuidado en casa del cuidador</option>{/if}
             </select>
           </label>
         </div>
-        <div class="fila-dos">
-          <label>Fecha de inicio
+        <div class="fila-fecha">
+          <label>Fecha del servicio
             <input type="date" min={hoy} max={ultimoDia} bind:value={fechaInicio} required
-              onchange={() => { if (modalidad === 'paseos' || fechaFin < fechaInicio || fechaFin > masDias(fechaInicio, 7)) fechaFin = fechaInicio; }}/>
+              onchange={alCambiarFechaInicio}/>
           </label>
-          {#if modalidad === 'domicilio_cuidador'}
-            <label>Fecha de fin
-              <input type="date" min={fechaInicio || hoy} max={limiteFin} bind:value={fechaFin} required/>
-            </label>
-          {:else}
-            <div class="nota-paseo">Para paseos, la fecha de inicio es también la de finalización. Indica el punto de encuentro en las observaciones.</div>
-          {/if}
+          <p class="nota-fecha">Para ambas modalidades eliges <strong>un solo día</strong> y las horas de inicio y finalización. Puedes agendar hasta 7 días después.</p>
         </div>
         <div class="fila-dos">
           <label>Hora de inicio
-            <input type="time" step="900" bind:value={horaInicio} required />
+            <input type="time" min={horaMinimaInicio} max="23:44"
+              step="60" bind:value={horaInicio} required onchange={alCambiarHoraInicio}/>
           </label>
           <label>Hora de finalización
-            <input type="time" step="900" bind:value={horaFin} required />
+            <input type="time" min={horaMinimaFin} step="60" bind:value={horaFin} required onchange={alCambiarHoraFin}/>
           </label>
         </div>
+        {#if fechaInicio === hoy}
+          <p class="nota-hora">Para hoy, puedes elegir cualquier minuto desde <strong>{horaMinimaHoy}</strong> (hora de Ecuador). El límite se actualiza automáticamente.</p>
+        {/if}
         <div class="resumen-horario" aria-live="polite">
           <strong>Duración estimada: {resumenDuracion}</strong>
           <span>Fechas de inicio permitidas: hoy y los próximos 7 días. El cuidador propondrá el precio total.</span>
@@ -243,9 +310,11 @@
   .enviar:disabled{opacity:.5;cursor:wait}
   .resumen-horario{background:#e8f3ed;border:1px solid #c1dfcd;border-radius:10px;padding:12px 14px;display:grid;gap:5px;color:#195f5c;font-size:12.5px}
   .resumen-horario span{color:#405558;font-weight:450;line-height:1.5}
-  .nota-paseo{font-size:12px;line-height:1.6;color:#405558;align-self:center}
+  .fila-fecha{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:center}
+  .nota-fecha{font-size:12px;line-height:1.6;color:#405558;margin:0}
+  .nota-hora{font-size:12px;line-height:1.45;color:#195f5c;margin:-6px 0 0}
   .aviso{color:#6a4c21;background:#fff3dd;border-radius:10px;padding:11px;font-size:13px}
   .error{color:#a22b2b;font-size:13px;margin:0;overflow-wrap:anywhere}
   .correcto{border-left:4px solid #237c78;padding-left:12px}
-  @media(max-width:650px){.fila-dos{grid-template-columns:1fr}.formulario-pedido{padding:13px}}
+  @media(max-width:650px){.fila-dos,.fila-fecha{grid-template-columns:1fr}.formulario-pedido{padding:13px}}
 </style>

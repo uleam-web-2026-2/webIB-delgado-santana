@@ -4,6 +4,7 @@
   import { supabase } from './lib/supabase';
   import { prepararRuta, cambiarRuta, rutaDeAcceso } from './lib/navegacionPatafiel';
   import SolicitudesPatafiel from './SolicitudesPatafiel.svelte';
+  import ActividadCuidador from './ActividadCuidador.svelte';
 
   let { usuario }: { usuario: User } = $props();
 
@@ -37,10 +38,10 @@
     { ruta: '#/cuidador/servicios', titulo: 'Servicios' },
     { ruta: '#/cuidador/perfil', titulo: 'Mi perfil' }
   ] as const;
-  type Ruta = (typeof destinos)[number]['ruta'];
-  const rutas = destinos.map((destino) => destino.ruta);
+  type Ruta = (typeof destinos)[number]['ruta'] | '#/cuidador/historial';
+  const rutas: Ruta[] = [...destinos.map((destino) => destino.ruta), '#/cuidador/historial'];
   let ruta = $state<Ruta>('#/cuidador/inicio');
-  const tituloRuta = $derived(destinos.find((destino) => destino.ruta === ruta)?.titulo ?? 'Cuidador');
+  const tituloRuta = $derived(ruta === '#/cuidador/historial' ? 'Mi historial' : (destinos.find((destino) => destino.ruta === ruta)?.titulo ?? 'Cuidador'));
 
   const rangos: Record<string, string> = {
     sin_experiencia: 'Sin experiencia previa',
@@ -125,8 +126,6 @@
         const disponibilidad = String(cuidador.estado_disponibilidad ?? 'inactivo');
         estado = disponibilidad === 'activo' || disponibilidad === 'ocupado'
           ? disponibilidad : 'inactivo';
-        // Hora real: una reserva futura no ocupa hoy, una en curso sí.
-        void actualizarEstadoActual();
         verificado = cuidador.verificado === true;
         zona = String(cuidador.zona_cobertura ?? '');
         experienciaTexto = cuidador.experiencia_rango
@@ -148,9 +147,12 @@
 
   async function actualizarEstadoActual() {
     if (perfilUsuarioId === null) return;
-    const { data, error } = await supabase.rpc('patafiel_disponibilidad_real');
-    if (!error) {
-      const nuevo = String(data ?? 'inactivo');
+    const { data, error } = await supabase.from('cuidadores')
+      .select('estado_disponibilidad')
+      .eq('usuario_id', perfilUsuarioId)
+      .maybeSingle();
+    if (!error && data) {
+      const nuevo = String(data.estado_disponibilidad ?? 'inactivo');
       if (nuevo === 'activo' || nuevo === 'inactivo' || nuevo === 'ocupado') estado = nuevo;
     }
   }
@@ -287,15 +289,13 @@
         </div>
       </section>
 
-      <div class="seccion-accesos"><p class="etiqueta">TUS HERRAMIENTAS</p><h2>Organiza tu trabajo</h2></div>
-      <div class="accesos">
-        <article><div class="icono verde" aria-hidden="true">✉</div><h3>Solicitudes recibidas</h3><p>Revisa los pedidos de clientes y responde con una propuesta de precio.</p><button onclick={() => navegar('#/cuidador/solicitudes')}>Ir a solicitudes <span aria-hidden="true">→</span></button></article>
-        <article><div class="icono ambar" aria-hidden="true">🐾</div><h3>Mis servicios</h3><p>Consulta el espacio destinado a servicios aceptados, en proceso y finalizados.</p><button onclick={() => navegar('#/cuidador/servicios')}>Ver mis servicios <span aria-hidden="true">→</span></button></article>
-        <article><div class="icono azul" aria-hidden="true">♙</div><h3>Mi perfil</h3><p>Consulta tu experiencia, las modalidades de cuidado y los tamaños de perros que aceptas.</p><button onclick={() => navegar('#/cuidador/perfil')}>Ver perfil <span aria-hidden="true">→</span></button></article>
-      </div>
+      <ActividadCuidador
+        onSolicitudes={() => navegar('#/cuidador/solicitudes')}
+        onServicios={() => navegar('#/cuidador/servicios')}
+        onHistorial={() => navegar('#/cuidador/historial')}
+      />
 
     {:else if ruta === '#/cuidador/perfil'}
-      <button class="volver" onclick={() => navegar('#/cuidador/inicio')}>← Volver al inicio</button>
       <section class="perfil-encabezado"><p class="etiqueta">INFORMACIÓN DEL CUIDADOR</p><h1>Mi perfil profesional</h1><p>Estos son los datos que registraste. Por ahora, esta pantalla es de consulta.</p></section>
       {#if errorCarga}<p class="error" role="alert">{errorCarga}</p>{/if}
       <div class="perfil-grid">
@@ -305,12 +305,13 @@
       <p class="privacidad">Tus datos de identidad privada, como cédula y fecha de nacimiento, no se muestran en este panel. La edición del perfil se desarrollará después.</p>
 
     {:else if ruta === '#/cuidador/solicitudes'}
-      <button class="volver" onclick={() => navegar('#/cuidador/inicio')}>← Volver al inicio</button>
-      <SolicitudesPatafiel rol="cuidador" onActualizar={() => { void actualizarEstadoActual(); }} />
+      <SolicitudesPatafiel rol="cuidador" separarHistorial={true} onActualizar={() => { void actualizarEstadoActual(); }} />
 
     {:else if ruta === '#/cuidador/servicios'}
-      <button class="volver" onclick={() => navegar('#/cuidador/inicio')}>← Volver al inicio</button>
-      <section class="pendiente"><span aria-hidden="true">🐕</span><p class="etiqueta">PRÓXIMO MÓDULO</p><h1>Mis servicios</h1><p>Aquí aparecerán los servicios confirmados, en curso y finalizados. No mostramos información inventada mientras se construye.</p></section>
+      <SolicitudesPatafiel rol="cuidador" modo="servicios" onActualizar={() => { void actualizarEstadoActual(); }} />
+
+    {:else if ruta === '#/cuidador/historial'}
+      <SolicitudesPatafiel rol="cuidador" modo="historial" />
     {/if}
   </main>
   <footer class="pie"><strong>🐾 PATAFIEL</strong><span>Un cuidado más cercano, pensado para ellos.</span><small>Proyecto académico · Plataforma de cuidado canino</small></footer>
@@ -391,19 +392,6 @@
   .servicio-etiqueta:nth-child(2) .servicio-icono { background:#fff0da; }
   .nota-modalidades { margin:9px 0 0; font-size:12px; line-height:1.5; color:#405558; }
   .vacio { color:#405558; font-size:13px; }
-  .seccion-accesos { margin:26px 0 18px; }
-  .accesos { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:18px; }
-  article { background:white; border:1px solid #d6e7dc; border-radius:18px; padding:23px; display:flex; flex-direction:column; min-width:0; }
-  article:nth-child(1) { border-top:4px solid #237c78; }
-  article:nth-child(2) { border-top:4px solid #f4be77; }
-  article:nth-child(3) { border-top:4px solid #64aaa0; }
-  .icono { border-radius:12px; width:54px; height:54px; display:grid; place-items:center; font-size:26px; }
-  .icono.verde { background:#e0f1e9; }.icono.ambar { background:#fff0d9; }.icono.azul { background:#e1eeeb; }
-  article h3 { font-size:18px; margin:17px 0 8px; }
-  article p { color:#405558; font-size:13px; line-height:1.6; margin:0 0 23px; flex:1; }
-  article button { align-self:flex-start; background:transparent; border:0; padding:0; color:#195f5c; font-size:13px; font-weight:850; cursor:pointer; }
-  article button span { margin-left:7px; }
-  .volver { background:transparent; border:0; color:#195f5c; font-weight:800; cursor:pointer; padding:0; margin:6px 0 25px; }
   .perfil-encabezado { background:linear-gradient(110deg,#e1f2e8,#fff0d7); border:1px solid #d0e5d7; border-radius:20px; padding:28px; margin-bottom:20px; }
   .perfil-encabezado p:last-child { color:#405558; margin:0; font-size:14px; }
   .perfil-grid { display:grid; grid-template-columns:1fr 1.25fr; gap:20px; }
@@ -420,7 +408,7 @@
   .pie { border-top:1px solid #cbded1; max-width:1220px; margin:auto; padding:25px 24px 35px; display:flex; align-items:center; justify-content:space-between; gap:20px; font-size:12px; color:#405558; }
   .pie strong { color:#195f5c; }
   .pie small { color:#405558; font-size:12px; }
-  @media (max-width: 970px) { .perfil-grid { grid-template-columns:1fr; } .accesos { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+  @media (max-width: 970px) { .perfil-grid { grid-template-columns:1fr; } }
   @media (max-width: 760px) {
     .cabecera-interior { justify-content:center; }
     nav { order:3; width:100%; justify-content:flex-start; }
@@ -429,7 +417,6 @@
     .portada-foto { min-height:235px; }
     .portada-foto img { position:absolute; object-position:center 42%; }
     .bienvenida { flex-direction:column; align-items:flex-start; }
-    .accesos { grid-template-columns:1fr; }
     .pie { flex-direction:column; align-items:flex-start; }
     .datos { grid-template-columns:1fr 1fr; }
     .centro-columnas { grid-template-columns:1fr; }

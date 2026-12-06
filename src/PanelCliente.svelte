@@ -6,6 +6,7 @@
   import SolicitudesPatafiel from './SolicitudesPatafiel.svelte';
   import MisPerros from './MisPerros.svelte';
   import BuscarCuidadores from './BuscarCuidadores.svelte';
+  import ActividadCliente from './ActividadCliente.svelte';
 
   let { usuario }: { usuario: User } = $props();
 
@@ -18,8 +19,8 @@
     { ruta: '#/cliente/perfil', titulo: 'Mi perfil' }
   ] as const;
 
-  type Ruta = (typeof destinos)[number]['ruta'];
-  const rutas = destinos.map((destino) => destino.ruta);
+  type Ruta = (typeof destinos)[number]['ruta'] | '#/cliente/historial';
+  const rutas: Ruta[] = [...destinos.map((destino) => destino.ruta), '#/cliente/historial'];
   let ruta = $state<Ruta>('#/cliente/inicio');
   let saliendo = $state(false);
   let errorSalida = $state('');
@@ -32,7 +33,7 @@
   ));
   const nombreCorto = $derived(nombre.trim().split(' ')[0] || 'Cliente');
   const inicial = $derived(nombreCorto.charAt(0).toUpperCase() || 'C');
-  const tituloRuta = $derived(destinos.find((destino) => destino.ruta === ruta)?.titulo ?? 'Cliente');
+  const tituloRuta = $derived(ruta === '#/cliente/historial' ? 'Historial' : (destinos.find((destino) => destino.ruta === ruta)?.titulo ?? 'Cliente'));
 
   onMount(() => {
     ruta = prepararRuta(rutas, '#/cliente/inicio');
@@ -122,7 +123,7 @@
             <button class="boton boton-claro" onclick={() => navegar('#/cliente/perros')}>Mis perros <span aria-hidden="true">↗</span></button>
             <button class="boton boton-outline" onclick={() => navegar('#/cliente/cuidadores')}>Explorar cuidadores <span aria-hidden="true">→</span></button>
           </div>
-          <p class="hero-nota">Las solicitudes ya pueden enviarse. El pago y el chat se habilitarán en otra etapa.</p>
+          <p class="hero-nota">Las solicitudes ya funcionan. Puedes conversar con el cuidador cuando ambos hayan confirmado el servicio. Los pagos electrónicos aún no están habilitados.</p>
         </div>
         <div class="hero-foto" aria-label="Fotografía de un perro">
           {#if fotoDisponible}
@@ -139,32 +140,10 @@
         </div>
       </section>
 
-      <section class="acciones-section" aria-labelledby="acciones-titulo">
-        <div class="titulo-seccion">
-          <div><p class="eyebrow">TUS ACCESOS</p><h2 id="acciones-titulo">¿Qué quieres hacer hoy?</h2></div>
-          <p>Todo lo importante, a un clic.</p>
-        </div>
-        <div class="acciones-grid">
-          <article class="accion-card">
-            <div class="accion-icono verde" aria-hidden="true">🐶</div>
-            <h3>Mis perros</h3>
-            <p>Registra y consulta los datos de tus compañeros de cuatro patas.</p>
-            <button class="enlace-card" onclick={() => navegar('#/cliente/perros')}>Ir a Mis perros <span aria-hidden="true">↗</span></button>
-          </article>
-          <article class="accion-card">
-            <div class="accion-icono crema" aria-hidden="true">🔎</div>
-            <h3>Buscar cuidadores</h3>
-            <p>Explora el espacio donde encontrarás cuidadores y sus servicios.</p>
-            <button class="enlace-card" onclick={() => navegar('#/cliente/cuidadores')}>Explorar sección <span aria-hidden="true">↗</span></button>
-          </article>
-          <article class="accion-card">
-            <div class="accion-icono azul" aria-hidden="true">📋</div>
-            <h3>Mis solicitudes</h3>
-            <p>Consulta los registros de solicitudes creados en PATAFIEL.</p>
-            <button class="enlace-card" onclick={() => navegar('#/cliente/solicitudes')}>Ver solicitudes <span aria-hidden="true">↗</span></button>
-          </article>
-        </div>
-      </section>
+      <ActividadCliente
+        onSolicitudes={() => navegar('#/cliente/solicitudes')}
+        onHistorial={() => navegar('#/cliente/historial')}
+      />
 
       <section class="servicios-section" aria-labelledby="servicios-titulo">
         <div class="servicios-encabezado">
@@ -197,7 +176,10 @@
 
     {:else if ruta === '#/cliente/solicitudes'}
       <button class="volver" onclick={() => navegar('#/cliente/inicio')}>← Volver al inicio</button>
-      <SolicitudesPatafiel rol="cliente" />
+      <SolicitudesPatafiel rol="cliente" separarHistorial={true} />
+
+    {:else if ruta === '#/cliente/historial'}
+      <SolicitudesPatafiel rol="cliente" modo="historial" />
 
     {:else if ruta === '#/cliente/perros'}
       <button class="volver" onclick={() => navegar('#/cliente/inicio')}>← Volver al inicio</button>
@@ -320,4 +302,5 @@
   @media(max-width: 850px) { .hero { grid-template-columns: 1fr .68fr; } .hero-contenido { padding: 28px; } .hero h2 { font-size: 35px; } .acciones-grid { grid-template-columns: repeat(2,minmax(0,1fr)); } .como-section { grid-template-columns: 1fr; gap: 15px; } }
   @media(max-width: 650px) { .cabecera-interior { padding: 12px 16px; }.marca-texto { font-size: 17px; }.marca-simbolo { width: 36px; height: 36px; }.usuario-datos { display: none; }.salir-texto { display: none; }.salir { padding: 5px 10px; }.navegacion { gap: 0; }.navegacion a { padding: 10px 11px; font-size: 13px; }.contenido { padding: 22px 16px 45px; }.bienvenida { align-items: start; }.bienvenida h1 { font-size: 27px; }.etiqueta-cuenta { display: none; }.hero { grid-template-columns: 1fr; }.hero-contenido { padding: 29px 24px 25px; }.hero h2 { font-size: clamp(32px,8vw,42px); }.hero-foto { min-height: 240px; }.hero-foto img { object-position: center 35%; }.sello-foto { bottom: 14px; left: 14px; right: 14px; }.hero-acciones { flex-direction: column; }.hero-acciones .boton { width: 100%; }.titulo-seccion, .servicios-encabezado { flex-direction: column; align-items: flex-start; }.acciones-section { margin-top: 36px; }.acciones-grid,.servicios-grid { grid-template-columns: 1fr; }.accion-card { padding: 21px; }.servicios-section { margin-top: 38px; }.servicio { padding: 23px 18px; }.pasos { grid-template-columns: 1fr; gap: 18px; }.pasos li { display: grid; grid-template-columns: 37px 1fr; gap: 3px 12px; }.pasos li > span { grid-row: span 2; margin: 0; }.pasos p { margin: 0; }.pie { width: calc(100% - 32px); padding: 20px 0; } }
   @media (prefers-reduced-motion: reduce) { .accion-card { transition: none; } }
+
 </style>
