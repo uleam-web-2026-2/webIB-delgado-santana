@@ -5,9 +5,9 @@
   import { prepararRuta, cambiarRuta, rutaDeAcceso } from './lib/navegacionPatafiel';
   import SolicitudesPatafiel from './SolicitudesPatafiel.svelte';
   import ActividadCuidador from './ActividadCuidador.svelte';
+  import FotoPerfilCuidador from './FotoPerfilCuidador.svelte';
 
   let { usuario }: { usuario: User } = $props();
-
   type Disponibilidad = 'activo' | 'inactivo' | 'ocupado';
   let estado = $state<Disponibilidad>('inactivo');
   let guardando = $state(false);
@@ -25,13 +25,11 @@
   let saliendo = $state(false);
   let fotoPortadaDisponible = $state(true);
   let perfilUsuarioId = $state<number | null>(null);
-
   const nombre = $derived(String(
     nombrePerfil || usuario.user_metadata?.nombres || usuario.user_metadata?.nombre ||
     usuario.email?.split('@')[0] || 'Cuidador'
   ));
   const nombreCorto = $derived(nombre.trim().split(' ')[0] || 'Cuidador');
-
   const destinos = [
     { ruta: '#/cuidador/inicio', titulo: 'Inicio' },
     { ruta: '#/cuidador/solicitudes', titulo: 'Solicitudes' },
@@ -42,7 +40,6 @@
   const rutas: Ruta[] = [...destinos.map((destino) => destino.ruta), '#/cuidador/historial'];
   let ruta = $state<Ruta>('#/cuidador/inicio');
   const tituloRuta = $derived(ruta === '#/cuidador/historial' ? 'Mi historial' : (destinos.find((destino) => destino.ruta === ruta)?.titulo ?? 'Cuidador'));
-
   const rangos: Record<string, string> = {
     sin_experiencia: 'Sin experiencia previa',
     menos_1: 'Menos de 1 año',
@@ -59,7 +56,6 @@
     mediano: 'Medianos', medianos: 'Medianos',
     grande: 'Grandes', grandes: 'Grandes', todos: 'Todos los tamaños'
   };
-
   const estadoTexto = $derived(estado === 'activo' ? 'Activo' : estado === 'ocupado' ? 'Ocupado' : 'Inactivo');
   const explicacionEstado = $derived(
     estado === 'activo'
@@ -68,7 +64,6 @@
         ? 'Tienes un servicio en curso. La disponibilidad no puede modificarse manualmente.'
         : 'No estás recibiendo nuevas solicitudes. Puedes activarte cuando quieras.'
   );
-
   function separarValores(valor: unknown): string[] {
     if (typeof valor !== 'string') return [];
     return [...new Set(valor.split(',').map((item) => item.trim()).filter(Boolean))];
@@ -79,7 +74,6 @@
   function traducirTamano(valor: string): string {
     return nombresTamanos[valor.toLowerCase()] ?? valor;
   }
-
   onMount(() => {
     ruta = prepararRuta(rutas, '#/cuidador/inicio');
     const alCambiar = () => { ruta = prepararRuta(rutas, '#/cuidador/inicio'); };
@@ -93,7 +87,6 @@
     cambiarRuta(destino);
     window.scrollTo({ top: 0, behavior: 'auto' });
   }
-
   onMount(() => {
     let montado = true;
     async function cargar() {
@@ -111,7 +104,6 @@
         perfilUsuarioId = Number(perfil.id);
         nombrePerfil = String(perfil.nombre ?? '');
         ciudad = String(perfil.ciudad ?? usuario.user_metadata?.ciudad ?? '');
-
         const { data: cuidador, error } = await supabase
           .from('cuidadores')
           .select('estado_disponibilidad, verificado, zona_cobertura, experiencia_rango, experiencia_anios, modalidad, tamanos_perros, descripcion')
@@ -122,7 +114,6 @@
           errorCarga = 'No se pudo leer tu perfil de cuidador. Comprueba el registro y los permisos en Supabase.';
           return;
         }
-
         const disponibilidad = String(cuidador.estado_disponibilidad ?? 'inactivo');
         estado = disponibilidad === 'activo' || disponibilidad === 'ocupado'
           ? disponibilidad : 'inactivo';
@@ -144,7 +135,6 @@
     void cargar();
     return () => { montado = false; };
   });
-
   async function actualizarEstadoActual() {
     if (perfilUsuarioId === null) return;
     const { data, error } = await supabase.from('cuidadores')
@@ -156,7 +146,6 @@
       if (nuevo === 'activo' || nuevo === 'inactivo' || nuevo === 'ocupado') estado = nuevo;
     }
   }
-
   async function alternar() {
     if (guardando || cargando || errorCarga || estado === 'ocupado') return;
     guardando = true;
@@ -180,7 +169,6 @@
       guardando = false;
     }
   }
-
   async function salir() {
     if (saliendo) return;
     saliendo = true;
@@ -195,7 +183,6 @@
     }
   }
 </script>
-
 <svelte:head><title>PATAFIEL · {tituloRuta}</title></svelte:head>
 <div class="cuidador-shell">
   <header class="cabecera">
@@ -209,7 +196,6 @@
       <button class="salir" onclick={salir} disabled={saliendo}>{saliendo ? 'Saliendo…' : 'Cerrar sesión'}</button>
     </div>
   </header>
-
   <main class="contenido">
     {#if ruta === '#/cuidador/inicio'}
       <section class="bienvenida">
@@ -220,7 +206,6 @@
         </div>
         <span class="etiqueta-cuenta">Cuenta de cuidador</span>
       </section>
-
       <div class="portada">
         <div class="portada-texto">
           <p class="micro">CUIDA A TU RITMO</p>
@@ -242,8 +227,7 @@
           <span class="portada-franja">Cuidado cercano y responsable <span aria-hidden="true">♥</span></span>
         </div>
       </div>
-
-      <!-- Centro de trabajo: disponibilidad a la izquierda y perfil completo a la derecha. -->
+      <!-- Centro de trabajo único: disponibilidad a la izquierda y perfil completo a la derecha. -->
       <section class="centro-actividad" aria-label="Resumen de tu actividad como cuidador">
         <div class="centro-columnas">
           <div class="zona-estado">
@@ -259,7 +243,6 @@
             {#if mensaje}<p class="aviso" role="status">{mensaje}</p>{/if}
             {#if errorCarga}<p class="error" role="alert">{errorCarga}</p>{/if}
           </div>
-
           <div class="zona-perfil">
             <div class="fila-titulo">
               <div><p class="etiqueta">PRESENTACIÓN</p><h2>Mi perfil profesional</h2></div>
@@ -288,35 +271,31 @@
           </div>
         </div>
       </section>
-
       <ActividadCuidador
         onSolicitudes={() => navegar('#/cuidador/solicitudes')}
         onServicios={() => navegar('#/cuidador/servicios')}
         onHistorial={() => navegar('#/cuidador/historial')}
       />
-
     {:else if ruta === '#/cuidador/perfil'}
-      <section class="perfil-encabezado"><p class="etiqueta">INFORMACIÓN DEL CUIDADOR</p><h1>Mi perfil profesional</h1><p>Estos son los datos que registraste. Por ahora, esta pantalla es de consulta.</p></section>
+      <section class="perfil-encabezado"><p class="etiqueta">INFORMACIÓN DEL CUIDADOR</p><h1>Mi perfil profesional</h1><p>Consulta tus datos profesionales y actualiza tu fotografía de perfil.</p></section>
       {#if errorCarga}<p class="error" role="alert">{errorCarga}</p>{/if}
+      <FotoPerfilCuidador />
       <div class="perfil-grid">
         <section class="panel"><h2>Información básica</h2><div class="datos perfil-datos"><div><span>Nombre</span><strong>{nombre}</strong></div><div><span>Ciudad</span><strong>{ciudad || 'Por completar'}</strong></div><div><span>Zona de atención</span><strong>{zona || 'Por completar'}</strong></div><div><span>Experiencia</span><strong>{experienciaTexto || 'Por completar'}</strong></div></div><p class="verificacion">{verificado ? 'Verificado' : 'Verificación pendiente'}</p></section>
         <section class="panel"><h2>Servicios y preferencias</h2><h3 class="subheading">Modalidades</h3><div class="chips">{#each servicios as servicio}<span class="chip">{traducirServicio(servicio)}</span>{:else}<p class="vacio">Sin modalidades registradas</p>{/each}</div><h3 class="subheading">Tamaños de perros</h3><div class="chips">{#each tamanos as tamano}<span class="chip">{traducirTamano(tamano)}</span>{:else}<p class="vacio">Sin tamaños registrados</p>{/each}</div><h3 class="subheading">Sobre tu experiencia</h3><p class="descripcion">{descripcion || 'Sin descripción registrada'}</p></section>
       </div>
-      <p class="privacidad">Tus datos de identidad privada, como cédula y fecha de nacimiento, no se muestran en este panel. La edición del perfil se desarrollará después.</p>
-
+      <p class="privacidad">Tus datos de identidad privada, como cédula y fecha de nacimiento, no se muestran en este panel. La edición de los demás datos del perfil se desarrollará después.</p>
     {:else if ruta === '#/cuidador/solicitudes'}
       <SolicitudesPatafiel rol="cuidador" separarHistorial={true} onActualizar={() => { void actualizarEstadoActual(); }} />
 
     {:else if ruta === '#/cuidador/servicios'}
       <SolicitudesPatafiel rol="cuidador" modo="servicios" onActualizar={() => { void actualizarEstadoActual(); }} />
-
     {:else if ruta === '#/cuidador/historial'}
       <SolicitudesPatafiel rol="cuidador" modo="historial" />
     {/if}
   </main>
   <footer class="pie"><strong>🐾 PATAFIEL</strong><span>Un cuidado más cercano, pensado para ellos.</span><small>Proyecto académico · Plataforma de cuidado canino</small></footer>
 </div>
-
 <style>
   :global(body) { margin: 0; background: #f4f9f5; color: #22363a; font-family: Inter, system-ui, -apple-system, sans-serif; }
   :global(*) { box-sizing: border-box; }

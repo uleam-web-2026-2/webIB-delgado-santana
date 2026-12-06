@@ -176,8 +176,8 @@
   p{font-size:13px;line-height:1.6;color:#4f6762;margin:0 0 12px}
   .estado{color:#4d6b65}
   .acciones{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-  .elegir,.quitar{cursor:pointer;padding:11px 15px;border-radius:10px;font-size:13px;font-weight:750}
-  .elegir{position:relative;display:inline-block;background:#237c78;color:#fff;overflow:hidden}
+  .elegir,.quitar{cursor:pointer;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-height:42px;margin:0;padding:11px 15px;border-radius:10px;font-size:13px;line-height:18px;font-weight:750;white-space:nowrap}
+  .elegir{position:relative;background:#237c78;color:#fff;overflow:hidden}
   .elegir input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
   .elegir.deshabilitado,.quitar:disabled{opacity:.55;cursor:wait}
   .quitar{border:1px solid #ead8c5;background:#fff4ea;color:#835c32}
