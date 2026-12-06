@@ -4,6 +4,16 @@
   import ChatPatafiel from './ChatPatafiel.svelte';
 
   type Rol = 'cliente' | 'cuidador';
+  type PreferenciaPago = 'efectivo' | 'transferencia' | 'ambos';
+  type FotoSolicitud = { solicitud_id: number; foto_archivo: string | null };
+  const BUCKET_FOTOS = 'patafiel-fotos-cuidadores';
+
+  type DatoPago = {
+    solicitud_id: number;
+    preferencia_pago: PreferenciaPago | null;
+    estado_pago_servicio: 'pendiente' | 'pagado';
+    pago_confirmado_en: string | null;
+  };
   type Solicitud = {
     solicitud_id: number;
     rol_actual: Rol;
@@ -29,11 +39,21 @@
 
   let { rol, onActualizar, modo = 'solicitudes', separarHistorial = false }: { rol: Rol; onActualizar?: () => void; modo?: 'solicitudes' | 'servicios' | 'historial'; separarHistorial?: boolean } = $props();
   let solicitudes = $state<Solicitud[]>([]);
+  let pagosPorSolicitud = $state<Record<number, DatoPago>>({});
+  let fotosPorSolicitud = $state<Record<number, string | null>>({});
+  let imagenesFallidas = $state<Record<string, boolean>>({});
+  let preferenciaGuardada = $state<PreferenciaPago | null>(null);
+  let preferenciaSeleccionada = $state<PreferenciaPago | ''>('');
+  let preferenciaEditada = $state(false);
+  let guardandoPreferencia = $state(false);
   let chatAbiertoId = $state<number | null>(null);
   let cargando = $state(true);
   let error = $state('');
+  let errorAccion = $state<{ solicitudId: number; mensaje: string } | null>(null);
   let aviso = $state('');
   let procesandoId = $state<number | null>(null);
+  // La hora es reactiva: desbloquea el inicio sin recargar la página.
+  let instanteActual = $state(Date.now());
   let precios = $state<Record<number, string>>({});
   let filtro = $state<'todas' | 'pendientes' | 'propuestas' | 'acordadas' | 'programados' | 'en_curso' | 'historial'>('todas');
   let filtroHistorial = $state('todos');
@@ -93,16 +113,39 @@
     : filtradas);
 
 
+  function fotoPublica(archivo: string | null | undefined): string | null {
+    if (!archivo) return null;
+    return supabase.storage.from(BUCKET_FOTOS).getPublicUrl(archivo).data.publicUrl;
+  }
+  function inicialPersona(nombre: string): string {
+    return nombre.trim().slice(0, 1).toLocaleUpperCase('es-EC') || '?';
+  }
+
   function moneda(valor: number | null) {
     return valor === null ? 'Por acordar' : '$' + Number(valor).toFixed(2);
   }
+  function textoPreferenciaPago(valor: PreferenciaPago | null): string {
+    switch (valor) {
+      case 'efectivo': return 'Efectivo';
+      case 'transferencia': return 'Transferencia bancaria';
+      case 'ambos': return 'Efectivo o transferencia';
+      default: return 'El cuidador aún no indicó su preferencia';
+    }
+  }
+  function fechaPagoVisible(fecha: string | null): string {
+    if (!fecha) return '';
+    const instante = new Date(fecha);
+    return Number.isNaN(instante.getTime()) ? '' : new Intl.DateTimeFormat('es-EC', {
+      timeZone: 'America/Guayaquil', dateStyle: 'medium', timeStyle: 'short'
+    }).format(instante);
+  }
 
-  // La fecha del servidor se valida en la zona horaria de Ecuador.
-  // Mantenemos la misma regla en la pantalla para no ofrecer acciones prematuras.
+  // La interfaz compara los horarios usando la zona de Ecuador.
+  // Un reloj reactivo permite cambiar los botones cuando llega la hora.
   function hoyEnEcuador(): string {
     const partes = new Intl.DateTimeFormat('en-US', {
       timeZone: 'America/Guayaquil', year: 'numeric', month: '2-digit', day: '2-digit'
-    }).formatToParts(new Date());
+    }).formatToParts(new Date(instanteActual));
     const parte = (tipo: string) => partes.find((p) => p.type === tipo)?.value ?? '';
     return `${parte('year')}-${parte('month')}-${parte('day')}`;
   }
@@ -111,7 +154,7 @@
     const partes = new Intl.DateTimeFormat('en-US', {
       timeZone: 'America/Guayaquil', year: 'numeric', month: '2-digit', day: '2-digit',
       hour: '2-digit', minute: '2-digit', hour12: false, hourCycle: 'h23'
-    }).formatToParts(new Date());
+    }).formatToParts(new Date(instanteActual));
     const obtener = (tipo: string) => partes.find((p) => p.type === tipo)?.value ?? '00';
     return `${obtener('year')}-${obtener('month')}-${obtener('day')}T${obtener('hour') === '24' ? '00' : obtener('hour')}:${obtener('minute')}`;
   }
@@ -144,20 +187,6 @@
     if (!s.hora_inicio) return s.fecha_inicio > hoyEnEcuador();
     return `${s.fecha_inicio}T${s.hora_inicio.slice(0,5)}` > ahoraEcuador();
   }
-  function minutosPactados(s: Solicitud): number | null {
-    if (!s.hora_inicio || !s.hora_fin) return null;
-    const inicio = Date.parse(`${s.fecha_inicio}T${s.hora_inicio.slice(0,5)}:00Z`);
-    const fin = Date.parse(`${s.fecha_fin}T${s.hora_fin.slice(0,5)}:00Z`);
-    const minutos = Math.round((fin - inicio) / 60000);
-    return Number.isFinite(minutos) && minutos > 0 ? minutos : null;
-  }
-  function finMinimoDesdeInicioReal(s: Solicitud): Date | null {
-    if (!s.inicio_real) return null;
-    const minutos = minutosPactados(s);
-    const inicio = Date.parse(s.inicio_real);
-    if (!minutos || !Number.isFinite(inicio)) return null;
-    return new Date(inicio + minutos * 60000);
-  }
   function horaRealVisible(valor: string | null): string {
     if (!valor) return 'Aún no registrada';
     const fecha = new Date(valor);
@@ -166,18 +195,6 @@
       timeZone: 'America/Guayaquil', day: '2-digit', month: '2-digit',
       year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false
     }).format(fecha);
-  }
-  function puedeFinalizar(s: Solicitud): boolean {
-    const finMinimo = finMinimoDesdeInicioReal(s);
-    if (finMinimo) return relojAhora >= finMinimo.getTime();
-    // Compatibilidad con registros que comenzaron antes de esta mejora.
-    return !terminaEnFuturo(s);
-  }
-  function explicacionFin(s: Solicitud): string {
-    const fin = finMinimoDesdeInicioReal(s);
-    return fin
-      ? `Podrás finalizar desde ${horaRealVisible(fin.toISOString())}, al cumplir la duración acordada.`
-      : 'Podrás finalizar al terminar el horario correspondiente.';
   }
 
   function errorLegible(e: unknown): string {
@@ -191,7 +208,6 @@
   let secuenciaConsulta = 0;
   let conexionTiempoReal = $state<'conectando' | 'conectado' | 'desconectado'>('conectando');
   let avisoTiempoReal = $state('');
-  let relojAhora = $state(Date.now()); // Solo actualiza etiquetas y botones; no recarga la página.
 
   async function cargar(silenciosamente = false): Promise<void> {
     const numero = ++secuenciaConsulta;
@@ -201,8 +217,30 @@
     try {
       const { data, error: fallo } = await supabase.rpc('patafiel_listar_solicitudes');
       if (fallo) throw fallo;
+      // V28: complementamos la función existente sin modificar su contrato.
+      const { data: datosPago, error: falloPago } = await supabase.rpc('patafiel_listar_pagos');
+      if (falloPago) throw falloPago;
+      // La foto es complementaria; un error al cargarla no impide leer las solicitudes.
+      const { data: fotos, error: falloFotos } = await supabase.rpc('patafiel_fotos_de_solicitudes');
+      if (falloFotos) console.warn('No se pudieron consultar las fotos:', falloFotos);
+      let preferenciaActual: PreferenciaPago | null = null;
+      if (rol === 'cuidador') {
+        const { data: preferencia, error: falloPreferencia } = await supabase.rpc('patafiel_mi_preferencia_pago');
+        if (falloPreferencia) throw falloPreferencia;
+        preferenciaActual = (preferencia ?? null) as PreferenciaPago | null;
+      }
       if (numero !== secuenciaConsulta) return;
       solicitudes = ((data ?? []) as Solicitud[]).filter((s) => s.rol_actual === rol);
+      pagosPorSolicitud = Object.fromEntries(((datosPago ?? []) as DatoPago[])
+        .map((pago) => [pago.solicitud_id, pago]));
+      if (!falloFotos) {
+        fotosPorSolicitud = Object.fromEntries(((fotos ?? []) as FotoSolicitud[])
+          .map((f) => [f.solicitud_id, f.foto_archivo]));
+      }
+      if (rol === 'cuidador') {
+        preferenciaGuardada = preferenciaActual;
+        if (!preferenciaEditada) preferenciaSeleccionada = preferenciaActual ?? '';
+      }
       error = '';
       onActualizar?.();
     } catch (e) {
@@ -216,9 +254,11 @@
 
   onMount(() => {
     let montado = true;
-    const relojIntervalo = setInterval(() => { relojAhora = Date.now(); }, 30000);
     let canal: ReturnType<typeof supabase.channel> | null = null;
     let pendiente: ReturnType<typeof setTimeout> | null = null;
+    // En V28.3 los botones dependían de Date() sin volver a evaluarse al pasar el tiempo.
+    // Esta señal reactiva refresca las condiciones de inicio cada segundo.
+    const temporizadorHora = window.setInterval(() => { instanteActual = Date.now(); }, 1000);
     void cargar();
 
     // Agrupamos eventos consecutivos de una misma acción en una consulta.
@@ -290,7 +330,7 @@
     // Recuperamos eventos perdidos al volver de otra pestaña, sin reiniciar la sesión.
     function alVolver() {
       if (document.visibilityState === 'visible') {
-        relojAhora = Date.now();
+        instanteActual = Date.now();
         programarActualizacion();
       }
     }
@@ -301,7 +341,7 @@
 
     return () => {
       montado = false;
-      clearInterval(relojIntervalo);
+      window.clearInterval(temporizadorHora);
       if (pendiente !== null) clearTimeout(pendiente);
       window.removeEventListener('focus', alVolver);
       window.removeEventListener('online', alVolver);
@@ -314,6 +354,7 @@
     if (procesandoId !== null) return;
     procesandoId = id;
     error = '';
+    errorAccion = null;
     aviso = '';
     try {
       const { error: fallo } = await supabase.rpc(fn, args);
@@ -322,10 +363,43 @@
       await cargar();
     } catch (e) {
       console.error('Error ejecutando una accion de solicitud:', e);
-      error = errorLegible(e);
+      const mensaje = errorLegible(e);
+      error = mensaje;
+      errorAccion = { solicitudId: id, mensaje };
     } finally {
       procesandoId = null;
     }
+  }
+  async function guardarPreferenciaPago(): Promise<void> {
+    if (rol !== 'cuidador' || guardandoPreferencia) return;
+    if (!preferenciaSeleccionada) {
+      error = 'Selecciona cómo quieres recibir los pagos.';
+      return;
+    }
+    guardandoPreferencia = true;
+    error = '';
+    aviso = '';
+    try {
+      const { error: fallo } = await supabase.rpc('patafiel_actualizar_preferencia_pago', {
+        p_preferencia: preferenciaSeleccionada
+      });
+      if (fallo) throw fallo;
+      preferenciaEditada = false;
+      await cargar(true);
+      aviso = 'Tu preferencia de cobro quedó guardada.';
+    } catch (e) {
+      error = errorLegible(e);
+    } finally {
+      guardandoPreferencia = false;
+    }
+  }
+  function confirmarCobro(s: Solicitud): void {
+    if (rol !== 'cuidador' || s.estado !== 'completada' ||
+      pagosPorSolicitud[s.solicitud_id]?.estado_pago_servicio !== 'pendiente') return;
+    if (!confirm(`¿Confirmas que ya recibiste ${moneda(s.tarifa_propuesta ?? s.total_pagar)} por este servicio?`)) return;
+    void accion(s.solicitud_id, 'patafiel_confirmar_cobro', {
+      p_solicitud_id: s.solicitud_id
+    }, 'Pago recibido y registrado correctamente.');
   }
   function proponer(s: Solicitud) {
     const valor = Number(precios[s.solicitud_id] ?? (s.tarifa_propuesta === null ? '' : String(s.tarifa_propuesta)));
@@ -382,17 +456,11 @@
     }, 'Reserva cerrada como «No realizada».');
   }
   function finalizar(s: Solicitud) {
-    if (!puedeFinalizar(s)) {
-      const fin = finMinimoDesdeInicioReal(s);
-      error = fin
-        ? `El servicio debe completar la duración acordada. Podrás finalizarlo desde ${horaRealVisible(fin.toISOString())}.`
-        : 'Debes esperar hasta completar el horario correspondiente.';
-      return;
-    }
-    if (!confirm('¿Marcar este servicio como finalizado?')) return;
-    void accion(s.solicitud_id, 'patafiel_finalizar_servicio', {
+    if (rol !== 'cuidador' || s.modalidad === null || s.estado !== 'en_progreso') return;
+    if (!confirm(`¿Confirmas que ${s.mascota_nombre} ya fue entregada al cliente y que el servicio terminó?\n\nPuedes finalizar antes del horario previsto. El precio acordado no cambia automáticamente y el cobro quedará pendiente hasta que confirmes haber recibido el pago.`)) return;
+    void accion(s.solicitud_id, 'patafiel_finalizar_servicio_anticipado', {
       p_solicitud_id: s.solicitud_id
-    }, 'Servicio marcado como completado.');
+    }, 'Servicio finalizado. Ya puedes registrar el cobro cuando hayas recibido el dinero.');
   }
 </script>
 
@@ -422,6 +490,33 @@
   {#if avisoTiempoReal}<p class="nota-conexion" role="status">{avisoTiempoReal}</p>{/if}
   {#if aviso}<div class="aviso" role="status">{aviso}</div>{/if}
   {#if error}<div class="error" role="alert">{error}</div>{/if}
+
+  {#if rol === 'cuidador' && modo === 'solicitudes'}
+    <section class="preferencia-panel" aria-labelledby="titulo-preferencia-pago">
+      <div>
+        <h2 id="titulo-preferencia-pago">¿Cómo aceptas los pagos?</h2>
+        <p>Indica qué métodos aceptas. El cliente podrá verlos en su solicitud. Los detalles se acuerdan por chat al confirmar el servicio.</p>
+      </div>
+      <form class="preferencia-form" onsubmit={(evento) => { evento.preventDefault(); void guardarPreferenciaPago(); }}>
+        <label for="preferencia-cobro">Métodos aceptados</label>
+        <select id="preferencia-cobro" required value={preferenciaSeleccionada}
+          onchange={(evento) => {
+            preferenciaSeleccionada = evento.currentTarget.value as PreferenciaPago | '';
+            preferenciaEditada = true;
+          }}>
+          <option value="" disabled>Selecciona una opción</option>
+          <option value="efectivo">Solo efectivo</option>
+          <option value="transferencia">Solo transferencia</option>
+          <option value="ambos">Efectivo o transferencia</option>
+        </select>
+        <button type="submit" disabled={guardandoPreferencia || !preferenciaSeleccionada ||
+          (!preferenciaEditada && preferenciaSeleccionada === (preferenciaGuardada ?? ''))}>
+          {guardandoPreferencia ? 'Guardando…' : 'Guardar preferencia'}
+        </button>
+      </form>
+      <p class="nota-preferencia">PATAFIEL no realiza pagos ni almacena números de cuenta o comprobantes. Al finalizar, confirmarás que recibiste el dinero.</p>
+    </section>
+  {/if}
 
   {#if modo === 'historial'}
     <div class="filtros" role="group" aria-label="Filtrar historial">
@@ -463,6 +558,7 @@
   {:else}
     <div class="lista">
       {#each registrosVisibles as s (s.solicitud_id)}
+        {@const pago = pagosPorSolicitud[s.solicitud_id]}
         <article class="tarjeta">
           <div class="cabecera-tarjeta">
             <div>
@@ -477,7 +573,20 @@
           </div>
 
           <div class="info">
-            <div><small>{rol === 'cliente' ? 'CUIDADOR' : 'CLIENTE'}</small><strong>{rol === 'cliente' ? s.cuidador_nombre : s.cliente_nombre}</strong></div>
+            <div>
+              <small>{rol === 'cliente' ? 'CUIDADOR' : 'CLIENTE'}</small>
+              <div class="persona-con-foto">
+                <span class="foto-mini" aria-hidden="true">
+                  {#if rol === 'cliente' && fotosPorSolicitud[s.solicitud_id] && !imagenesFallidas[fotosPorSolicitud[s.solicitud_id]!]}
+                    <img src={fotoPublica(fotosPorSolicitud[s.solicitud_id]) ?? ''} alt=""
+                      onerror={() => { const ruta = fotosPorSolicitud[s.solicitud_id]; if (ruta) imagenesFallidas[ruta] = true; }} />
+                  {:else}
+                    {inicialPersona(rol === 'cliente' ? s.cuidador_nombre : s.cliente_nombre)}
+                  {/if}
+                </span>
+                <strong>{rol === 'cliente' ? s.cuidador_nombre : s.cliente_nombre}</strong>
+              </div>
+            </div>
             <div><small>SERVICIO</small><strong>{s.modalidad ? (modalidades[s.modalidad] ?? s.modalidad) : 'Registro de los talleres anteriores'}</strong></div>
             <div><small>INICIO</small><strong>{s.fecha_inicio} · {horaVisible(s.hora_inicio)}</strong></div>
             <div><small>FIN</small><strong>{s.fecha_fin} · {horaVisible(s.hora_fin)}</strong></div>
@@ -501,21 +610,36 @@
           <div class="precio"><span>{['confirmada','en_progreso','completada'].includes(s.estado) ? 'Precio acordado' : s.tarifa_propuesta !== null ? 'Tarifa propuesta' : s.total_pagar !== null ? 'Total registrado' : 'Precio sin proponer'}</span>
             <strong>{moneda(s.tarifa_propuesta ?? s.total_pagar)}</strong></div>
 
-          <!-- Chat a la vista: justo después de la tarifa, antes de los avisos y acciones. -->
-          {#if s.modalidad !== null && ['confirmada', 'en_progreso', 'completada', 'no_realizada'].includes(s.estado)}
-            <div class="chat-acceso">
-              <strong class="chat-titulo">COMUNICACIÓN DEL SERVICIO</strong>
-              <button type="button" class="chat-boton" aria-expanded={chatAbiertoId === s.solicitud_id}
-                onclick={() => { chatAbiertoId = chatAbiertoId === s.solicitud_id ? null : s.solicitud_id; }}>
-                {chatAbiertoId === s.solicitud_id ? '✕ Cerrar chat' : `💬 Chat con ${rol === 'cliente' ? s.cuidador_nombre : s.cliente_nombre}`}
-              </button>
-              <span>{['confirmada', 'en_progreso'].includes(s.estado) ? 'Coordinen los detalles de este cuidado sin salir de PATAFIEL.' : 'Puedes consultar los mensajes de este servicio finalizado.'}</span>
+          {#if s.modalidad !== null && pago}
+            <div class="preferencia-tarjeta">
+              <strong>💳 Métodos que acepta el cuidador</strong>
+              <span>{textoPreferenciaPago(pago.preferencia_pago)}</span>
+              <small>{['confirmada', 'en_progreso'].includes(s.estado)
+                ? 'Coordinen por chat si pagarán en efectivo o por transferencia. PATAFIEL no procesa el pago.'
+                : 'El método se acuerda entre ambas personas; el chat se habilita después de confirmar el servicio.'}</small>
             </div>
-            {#if chatAbiertoId === s.solicitud_id}
-              <ChatPatafiel solicitudId={s.solicitud_id}
-                interlocutor={rol === 'cliente' ? s.cuidador_nombre : s.cliente_nombre}
-                habilitado={['confirmada', 'en_progreso'].includes(s.estado)} />
-            {/if}
+          {/if}
+
+          {#if s.modalidad !== null && pago && ['confirmada', 'en_progreso', 'completada'].includes(s.estado)}
+            <div class="pago-tarjeta">
+              <div class="pago-linea">
+                <strong>Pago del servicio</strong>
+                <span class="pago-etiqueta" class:pagado={pago.estado_pago_servicio === 'pagado'}>
+                  {pago.estado_pago_servicio === 'pagado' ? 'Pagado' : 'Pendiente'}
+                </span>
+              </div>
+              <p>{pago.estado_pago_servicio === 'pagado'
+                ? 'El cuidador confirmó que recibió el dinero.'
+                : s.estado === 'completada'
+                  ? 'El servicio finalizó; falta que el cuidador confirme el cobro.'
+                  : 'El pago se coordina entre cliente y cuidador y se confirma al finalizar el servicio.'}</p>
+              {#if pago.estado_pago_servicio === 'pagado' && pago.pago_confirmado_en}
+                <small>Confirmado el {fechaPagoVisible(pago.pago_confirmado_en)} (hora de Ecuador).</small>
+              {:else if rol === 'cuidador' && s.estado === 'completada'}
+                <button class="boton-cobro" type="button" disabled={procesandoId !== null}
+                  onclick={() => confirmarCobro(s)}>✓ Confirmar que recibí el pago</button>
+              {/if}
+            </div>
           {/if}
 
           {#if s.modalidad === null}
@@ -533,13 +657,16 @@
               </div>
             </form>
           {:else if rol === 'cliente' && s.estado === 'precio_propuesto'}
-            {#if !empiezaEnFuturo(s)}
-              <p class="aviso-espera">El horario previsto ya pasó y este precio aún no fue aceptado. No existe un acuerdo confirmado. Para contratar, solicita un nuevo horario.</p>
+            {#if terminaEnFuturo(s)}
+              {#if !empiezaEnFuturo(s)}
+                <p class="aviso-espera">La hora prevista de inicio ya llegó, pero el período solicitado aún no termina. Si aceptas ahora, el cuidador registrará el inicio real cuando reciba al perro; la duración y el precio acordados se mantienen.</p>
+              {/if}
+              <div class="acciones">
+                <button type="button" class="primario" disabled={procesandoId !== null} onclick={() => decidir(s, true)}>Aceptar precio y confirmar</button>
+                <button type="button" class="secundario" disabled={procesandoId !== null} onclick={() => decidir(s, false)}>Rechazar propuesta</button>
+              </div>
             {:else}
-            <div class="acciones">
-              <button type="button" class="primario" disabled={procesandoId !== null} onclick={() => decidir(s, true)}>Aceptar precio y confirmar</button>
-              <button type="button" class="secundario" disabled={procesandoId !== null} onclick={() => decidir(s, false)}>Rechazar propuesta</button>
-            </div>
+              <p class="aviso-espera">El período propuesto ya terminó y no existe un acuerdo confirmado. Solicita un nuevo horario para evitar contratar un servicio vencido.</p>
             {/if}
           {:else if rol === 'cliente' && s.estado === 'pendiente_respuesta'}
             <div class="acciones"><button type="button" class="secundario" disabled={procesandoId !== null} onclick={() => cancelar(s)}>Cancelar petición</button></div>
@@ -565,12 +692,8 @@
             {/if}
           {:else if s.estado === 'en_progreso' && s.modalidad !== null}
             {#if rol === 'cuidador'}
-              {#if puedeFinalizar(s)}
-                <p class="aviso-espera">El servicio ya ha cumplido su duración acordada. Márcalo como finalizado cuando hayas entregado al perro.</p>
-                <div class="acciones"><button type="button" class="primario" disabled={procesandoId !== null} onclick={() => finalizar(s)}>✓ Finalizar servicio</button></div>
-              {:else}
-                <p class="aviso-espera">Servicio en curso. {explicacionFin(s)}</p>
-              {/if}
+              <p class="aviso-espera">Cuando hayas entregado a {s.mascota_nombre}, puedes finalizar el servicio aunque falte tiempo para la hora prevista. El precio acordado no cambia; el pago se registra por separado.</p>
+              <div class="acciones"><button type="button" class="primario" disabled={procesandoId !== null} onclick={() => finalizar(s)}>✓ Finalizar servicio</button></div>
             {:else}
               <p class="aviso-espera">El cuidador ha iniciado el servicio. Puedes consultar la hora real de inicio desde aquí.</p>
             {/if}
@@ -578,7 +701,25 @@
             <p class="aviso-espera">El servicio quedó registrado como no realizado. No se efectuó ningún pago desde PATAFIEL.</p>
           {/if}
 
+          {#if errorAccion?.solicitudId === s.solicitud_id}
+            <p class="error" role="alert">No se pudo completar la acción: {errorAccion.mensaje}</p>
+          {/if}
 
+          {#if s.modalidad !== null && ['confirmada', 'en_progreso', 'completada', 'no_realizada'].includes(s.estado)}
+            <div class="chat-acceso">
+              <button type="button" class="chat-boton" aria-expanded={chatAbiertoId === s.solicitud_id}
+                onclick={() => { chatAbiertoId = chatAbiertoId === s.solicitud_id ? null : s.solicitud_id; }}>
+                {chatAbiertoId === s.solicitud_id ? '✕ Cerrar chat' : `💬 Chat con ${rol === 'cliente' ? s.cuidador_nombre : s.cliente_nombre}`}
+              </button>
+              <span>{['confirmada', 'en_progreso'].includes(s.estado) ? 'Coordinen los detalles de este cuidado sin salir de PATAFIEL.' : 'Puedes consultar los mensajes de este servicio finalizado.'}</span>
+            </div>
+            {#if chatAbiertoId === s.solicitud_id}
+              <ChatPatafiel solicitudId={s.solicitud_id}
+                interlocutor={rol === 'cliente' ? s.cuidador_nombre : s.cliente_nombre}
+                fotoInterlocutor={rol === 'cliente' ? fotoPublica(fotosPorSolicitud[s.solicitud_id]) : null}
+                habilitado={['confirmada', 'en_progreso'].includes(s.estado)} />
+            {/if}
+          {/if}
         </article>
       {/each}
     </div>
@@ -590,10 +731,13 @@
       <button type="button" disabled={paginaHistorial >= totalPaginasHistorial} onclick={() => { paginaHistorial = Math.min(totalPaginasHistorial, paginaHistorial + 1); }}>Siguiente →</button>
     </nav>
   {/if}
-  <p class="nota-final">Un acuerdo confirmado no implica un pago realizado. El inicio real lo confirma el cuidador cuando recibe al perro. Si se retrasa, la duración acordada se cuenta desde ese inicio real. Un acuerdo confirmado no vence automáticamente por pasar su hora programada. Esta versión no procesa pagos. El chat se habilita solo después de confirmar el acuerdo y pasa a solo lectura tras cerrar el servicio. Las solicitudes se actualizan automáticamente mientras estés en esta sección; «Actualizar» queda como respaldo.</p>
+  <p class="nota-final">Un acuerdo confirmado no implica un pago realizado. El inicio real lo confirma el cuidador cuando recibe al perro. Si se retrasa, la duración prevista se cuenta desde ese inicio real; el cuidador puede finalizar antes si entrega la mascota y ambos concluyen el cuidado. Un acuerdo confirmado no vence automáticamente por pasar su hora programada. PATAFIEL no procesa transacciones: el cuidador indica los métodos aceptados, ambas personas coordinan el pago y el cuidador confirma el cobro al finalizar. El chat se habilita solo después de confirmar el acuerdo y pasa a solo lectura tras cerrar el servicio. Las solicitudes se actualizan automáticamente mientras estés en esta sección; «Actualizar» queda como respaldo.</p>
 </section>
 
 <style>
+  .foto-mini img{width:100%;height:100%;object-fit:cover}
+  .persona-con-foto{display:flex;align-items:center;gap:8px;min-width:0}
+  .foto-mini{width:34px;height:34px;flex:0 0 34px;border-radius:50%;background:#dcefe5;color:#276c60;display:flex;justify-content:center;align-items:center;font-size:14px;font-weight:850;overflow:hidden}
   .solicitudes{color:#22363a}
   .encabezado{background:linear-gradient(112deg,#dcf0e4,#f8f9ee 70%,#ffeed6);border:1px solid #c7dfcf;border-radius:20px;padding:23px 26px;display:flex;justify-content:space-between;gap:20px;align-items:center}
   .sobre{color:#196963;letter-spacing:.13em;font-weight:850;font-size:11px;margin:0 0 10px}
@@ -643,8 +787,28 @@
   @media(max-width:700px){.encabezado{flex-direction:column;align-items:stretch;padding:20px}.actualizar{align-self:start}.info{grid-template-columns:repeat(2,minmax(0,1fr))}.tarjeta{padding:17px}.cabecera-tarjeta{flex-direction:column;align-items:start}}
   @media(max-width:390px){.info{grid-template-columns:1fr}}
 
-  .chat-acceso{display:flex;align-items:center;flex-wrap:wrap;gap:9px 14px;margin:15px 0;padding:15px;border:1px solid #b8d9c9;border-radius:12px;background:#f0f8f3}
-  .chat-titulo{display:block;flex-basis:100%;color:#195f59;font-size:11px;letter-spacing:.07em;font-weight:850}
+  .preferencia-panel{margin:18px 0;border:1px solid #c7dfcf;border-radius:16px;padding:20px 23px;background:#f8fcf9;color:#254347;display:grid;gap:14px}
+  .preferencia-panel h2{font-size:19px;margin:0 0 6px}
+  .preferencia-panel p{margin:0;font-size:12.5px;color:#52706b;line-height:1.5}
+  .preferencia-form{display:flex;flex-wrap:wrap;align-items:end;gap:10px}
+  .preferencia-form label{font-size:12px;font-weight:750;color:#2a625b;flex-basis:100%}
+  .preferencia-form select{font:inherit;border:1px solid #bfdacb;border-radius:10px;background:white;padding:10px;color:#22363a;min-width:230px;max-width:100%}
+  .preferencia-form button{border:0;border-radius:10px;padding:11px 15px;background:#237c78;color:white;font-weight:750;cursor:pointer}
+  .preferencia-form button:disabled{opacity:.5;cursor:not-allowed}
+  .preferencia-panel .nota-preferencia{font-size:11.5px;color:#657973}
+  .preferencia-tarjeta{border:1px solid #d7e9dc;background:#f5faf6;border-radius:11px;padding:12px 14px;display:grid;gap:5px;margin-top:12px}
+  .preferencia-tarjeta strong{font-size:12.5px;color:#1e635c}
+  .preferencia-tarjeta span{font-size:13px;font-weight:750;color:#244448}
+  .preferencia-tarjeta small{font-size:11.5px;color:#5b7370;line-height:1.5}
+  .pago-tarjeta{border:1px solid #e2e8d4;background:#fffef8;border-radius:11px;padding:14px;margin-top:12px}
+  .pago-linea{display:flex;justify-content:space-between;align-items:center;gap:10px}
+  .pago-linea strong{font-size:13px;color:#23443b}
+  .pago-etiqueta{border-radius:999px;background:#fff0d5;color:#865b20;padding:6px 12px;font-size:11.5px;font-weight:800}
+  .pago-etiqueta.pagado{background:#ddf3e4;color:#1b6642}
+  .pago-tarjeta p,.pago-tarjeta small{display:block;color:#5d7065;font-size:12px;line-height:1.5;margin:9px 0 0}
+  .boton-cobro{margin-top:12px;border:0;border-radius:9px;background:#237c78;color:#fff;font-size:12.5px;font-weight:800;padding:11px 14px;cursor:pointer}
+  .boton-cobro:disabled{opacity:.5;cursor:wait}
+  .chat-acceso{display:flex;align-items:center;flex-wrap:wrap;gap:9px 14px;margin-top:17px;padding-top:15px;border-top:1px solid #e5efe8}
   .chat-boton{background:#e3f2e8;border:1px solid #b8d9c9;border-radius:10px;padding:11px 14px;color:#195f59;font-weight:800;font-size:12.5px;cursor:pointer}
   .chat-boton:hover{background:#d0e9db}
   .chat-acceso span{font-size:11.5px;color:#667a75;line-height:1.5}

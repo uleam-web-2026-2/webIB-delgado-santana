@@ -18,10 +18,16 @@
     verificado: boolean;
   };
 
+  type FotoCuidadorCatalogo = { cuidador_id: number; foto_archivo: string | null };
+  const BUCKET_FOTOS = 'patafiel-fotos-cuidadores';
+
   type Servicio = 'todos' | 'paseos' | 'domicilio_cuidador';
   type Tamano = 'todos' | 'pequeno' | 'mediano' | 'grande';
 
   let cuidadores = $state<Cuidador[]>([]);
+  let fotosPorCuidador = $state<Record<number, string>>({});
+  let fotosFallidas = $state<Record<number, boolean>>({});
+  let avisoFotos = $state('');
   let cargando = $state(true);
   let error = $state('');
   let filtroCiudad = $state('todas');
@@ -105,6 +111,7 @@
     if (cargando && cuidadores.length > 0) return;
     cargando = true;
     error = '';
+    avisoFotos = '';
     try {
       const { data, error: errorSupabase } = await supabase.rpc('patafiel_buscar_cuidadores');
       if (errorSupabase) {
@@ -113,6 +120,32 @@
         return;
       }
       cuidadores = (data ?? []) as Cuidador[];
+
+      // El catálogo existente no incluye la ruta de la fotografía. La consultamos
+      // por separado sin modificar la función de búsqueda ni sus filtros.
+      fotosPorCuidador = {};
+      fotosFallidas = {};
+      const ids = cuidadores.map((perfil) => perfil.cuidador_id);
+      if (ids.length > 0) {
+        const { data: fotos, error: falloFotos } = await supabase.rpc(
+          'patafiel_fotos_cuidadores_catalogo', { p_ids: ids }
+        );
+        if (falloFotos) {
+          console.warn('No se pudieron consultar las fotografías de cuidadores:', falloFotos);
+          avisoFotos = 'Las fotos no están disponibles. Comprueba que ejecutaste la migración SQL 19.';
+        } else {
+          fotosPorCuidador = Object.fromEntries(
+            ((fotos ?? []) as FotoCuidadorCatalogo[])
+              .filter((foto) => !!foto.foto_archivo)
+              .map((foto) => [
+                foto.cuidador_id,
+                supabase.storage.from(BUCKET_FOTOS)
+                  .getPublicUrl(foto.foto_archivo!).data.publicUrl
+              ])
+          );
+        }
+      }
+
       if (perfilAbierto !== null && !cuidadores.some((p) => p.cuidador_id === perfilAbierto)) {
         perfilAbierto = null;
         solicitandoId = null;
@@ -193,6 +226,9 @@
         <button type="button" onclick={limpiarFiltros}>Limpiar filtros</button>
       {/if}
     </div>
+    {#if avisoFotos}
+      <p class="aviso-fotos" role="status">{avisoFotos}</p>
+    {/if}
 
     {#if cargando && cuidadores.length === 0}
       <div class="estado-vacio" role="status">Consultando perfiles disponibles en Supabase…</div>
@@ -209,7 +245,18 @@
         {#each filtrados as perfil (perfil.cuidador_id)}
           <article class="tarjeta">
             <div class="tarjeta-superior">
-              <div class="avatar" aria-hidden="true">{textoSeguro(perfil.nombre).charAt(0).toUpperCase() || 'C'}</div>
+              <div class="avatar" aria-hidden="true">
+                {#if fotosPorCuidador[perfil.cuidador_id] && !fotosFallidas[perfil.cuidador_id]}
+                  <img
+                    src={fotosPorCuidador[perfil.cuidador_id]}
+                    alt=""
+                    loading="lazy"
+                    onerror={() => { fotosFallidas[perfil.cuidador_id] = true; }}
+                  />
+                {:else}
+                  {textoSeguro(perfil.nombre).charAt(0).toUpperCase() || 'C'}
+                {/if}
+              </div>
               <div class="identidad">
                 <h2>{textoSeguro(perfil.nombre) || 'Cuidador'}</h2>
                 <p>📍 {textoSeguro(perfil.ciudad) || 'Ciudad no indicada'}{textoSeguro(perfil.zona) ? ` · ${perfil.zona}` : ''}</p>
@@ -297,6 +344,9 @@
   .tarjeta { background:#fff; border:1px solid #dbe9e2; border-top:4px solid #237c78; border-radius:17px; padding:22px; box-shadow:0 9px 28px rgba(17,80,66,.055); }
   .tarjeta-superior { display:flex; align-items:center; gap:13px; }
   .avatar { width:57px; height:57px; background:#dcefe5; color:#195f5c; display:grid; place-items:center; border-radius:15px; font-size:22px; font-weight:800; flex-shrink:0; }
+  .avatar img { width:100%; height:100%; object-fit:cover; display:block; }
+  .avatar { overflow:hidden; }
+  .aviso-fotos { color:#79551d; background:#fff5e2; border:1px solid #efdbac; border-radius:9px; padding:9px 12px; font-size:12.5px; margin:0 0 13px; }
   .identidad { min-width:0; flex:1; }
   .identidad h2 { font-size:20px; margin:0 0 6px; }
   .identidad p { font-size:13px; color:#405558; margin:0; overflow-wrap:anywhere; }
