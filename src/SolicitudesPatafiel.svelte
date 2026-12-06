@@ -397,7 +397,7 @@
   function confirmarCobro(s: Solicitud): void {
     if (rol !== 'cuidador' || s.estado !== 'completada' ||
       pagosPorSolicitud[s.solicitud_id]?.estado_pago_servicio !== 'pendiente') return;
-    if (!confirm(`¿Confirmas que ya recibiste ${moneda(s.tarifa_propuesta ?? s.total_pagar)} por este servicio?`)) return;
+    if (!confirm(`¿Confirmas que ya recibiste en efectivo ${moneda(s.tarifa_propuesta ?? s.total_pagar)} por este servicio?`)) return;
     void accion(s.solicitud_id, 'patafiel_confirmar_cobro', {
       p_solicitud_id: s.solicitud_id
     }, 'Pago recibido y registrado correctamente.');
@@ -611,7 +611,7 @@
           <div class="precio"><span>{['confirmada','en_progreso','completada'].includes(s.estado) ? 'Precio acordado' : s.tarifa_propuesta !== null ? 'Tarifa propuesta' : s.total_pagar !== null ? 'Total registrado' : 'Precio sin proponer'}</span>
             <strong>{moneda(s.tarifa_propuesta ?? s.total_pagar)}</strong></div>
 
-          {#if s.modalidad !== null && pago}
+          {#if s.modalidad !== null && pago && rol === 'cuidador'}
             <div class="preferencia-tarjeta">
               <strong>💳 Métodos que acepta el cuidador</strong>
               <span>{textoPreferenciaPago(pago.preferencia_pago)}</span>
@@ -638,7 +638,7 @@
                 <small>Confirmado el {fechaPagoVisible(pago.pago_confirmado_en)} (hora de Ecuador).</small>
               {:else if rol === 'cuidador' && s.estado === 'completada'}
                 <button class="boton-cobro" type="button" disabled={procesandoId !== null}
-                  onclick={() => confirmarCobro(s)}>✓ Confirmar que recibí el pago</button>
+                  onclick={() => confirmarCobro(s)}>✓ Confirmar cobro en efectivo</button>
               {/if}
             </div>
           {/if}
@@ -740,7 +740,7 @@
       <button type="button" disabled={paginaHistorial >= totalPaginasHistorial} onclick={() => { paginaHistorial = Math.min(totalPaginasHistorial, paginaHistorial + 1); }}>Siguiente →</button>
     </nav>
   {/if}
-  <p class="nota-final">Un acuerdo confirmado no implica un pago realizado. El inicio real lo confirma el cuidador cuando recibe al perro. Si se retrasa, la duración prevista se cuenta desde ese inicio real; el cuidador puede finalizar antes si entrega la mascota y ambos concluyen el cuidado. Un acuerdo confirmado no vence automáticamente por pasar su hora programada. PATAFIEL no procesa transacciones: el cuidador indica los métodos aceptados, ambas personas coordinan el pago y el cuidador confirma el cobro al finalizar. El chat se habilita solo después de confirmar el acuerdo y pasa a solo lectura tras cerrar el servicio. Las solicitudes se actualizan automáticamente mientras estés en esta sección; «Actualizar» queda como respaldo.</p>
+  <p class="nota-final">Un acuerdo confirmado no implica un pago realizado. El inicio real lo confirma el cuidador cuando recibe al perro. Si se retrasa, la duración prevista se cuenta desde ese inicio real; el cuidador puede finalizar antes si entrega la mascota y ambos concluyen el cuidado. Un acuerdo confirmado no vence automáticamente por pasar su hora programada. El cliente puede elegir efectivo o una tarjeta de prueba al finalizar. La tarjeta es una simulación sin cobro real; el efectivo lo confirma el cuidador una vez recibido. El chat se habilita solo después de confirmar el acuerdo y pasa a solo lectura tras cerrar el servicio. Las solicitudes se actualizan automáticamente mientras estés en esta sección; «Actualizar» queda como respaldo.</p>
 </section>
 
 <style>
