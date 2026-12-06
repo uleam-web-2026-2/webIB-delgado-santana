@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { supabase } from './lib/supabase';
   import ChatPatafiel from './ChatPatafiel.svelte';
+  import PagoHito3 from './PagoHito3.svelte';
 
   type Rol = 'cliente' | 'cuidador';
   type PreferenciaPago = 'efectivo' | 'transferencia' | 'ambos';
@@ -615,7 +616,7 @@
               <strong>💳 Métodos que acepta el cuidador</strong>
               <span>{textoPreferenciaPago(pago.preferencia_pago)}</span>
               <small>{['confirmada', 'en_progreso'].includes(s.estado)
-                ? 'Coordinen por chat si pagarán en efectivo o por transferencia. PATAFIEL no procesa el pago.'
+                ? 'Los pagos en efectivo o transferencia se coordinan por chat. El módulo con tarjeta es únicamente una prueba académica.'
                 : 'El método se acuerda entre ambas personas; el chat se habilita después de confirmar el servicio.'}</small>
             </div>
           {/if}
@@ -629,9 +630,9 @@
                 </span>
               </div>
               <p>{pago.estado_pago_servicio === 'pagado'
-                ? 'El cuidador confirmó que recibió el dinero.'
+                ? 'El pago quedó registrado en PATAFIEL.'
                 : s.estado === 'completada'
-                  ? 'El servicio finalizó; falta que el cuidador confirme el cobro.'
+                  ? 'El servicio finalizó y el pago está pendiente. Puedes usar el pago de prueba o coordinar el cobro con el cuidador.'
                   : 'El pago se coordina entre cliente y cuidador y se confirma al finalizar el servicio.'}</p>
               {#if pago.estado_pago_servicio === 'pagado' && pago.pago_confirmado_en}
                 <small>Confirmado el {fechaPagoVisible(pago.pago_confirmado_en)} (hora de Ecuador).</small>
@@ -640,6 +641,14 @@
                   onclick={() => confirmarCobro(s)}>✓ Confirmar que recibí el pago</button>
               {/if}
             </div>
+          {/if}
+
+          {#if rol === 'cliente' && s.modalidad !== null && s.estado === 'completada' &&
+            pago && pago.estado_pago_servicio === 'pendiente' &&
+            (s.tarifa_propuesta ?? s.total_pagar ?? 0) > 0}
+            <PagoHito3 solicitudId={s.solicitud_id}
+              monto={s.tarifa_propuesta ?? s.total_pagar ?? 0}
+              onRegistrado={() => { void cargar(); }} />
           {/if}
 
           {#if s.modalidad === null}

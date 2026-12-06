@@ -6,6 +6,7 @@
   import PanelCliente from './PanelCliente.svelte';
   import PanelCuidador from './PanelCuidador.svelte';
   import CambiarClave from './CambiarClave.svelte';
+  import CuponHito3 from './CuponHito3.svelte';
 
   type Rol = 'cliente' | 'cuidador';
 
@@ -84,6 +85,7 @@
     await supabase.auth.signOut();
   }
 </script>
+<CuponHito3 />
 
 {#if verificando}
   <main class="cargando" role="status"><span aria-hidden="true">🐾</span><p>Cargando PATAFIEL...</p></main>

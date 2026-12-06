@@ -48,6 +48,8 @@ self.addEventListener("fetch", (e) => {
   if (e.request.method !== "GET") return;
 
   const url = new URL(e.request.url);
+  // Hito 3: el pago NO se guarda en caché.
+  if (url.pathname.includes("modulo-pago")) return;
 
   if (url.origin === self.location.origin &&
       url.pathname.startsWith("/assets/")) {
