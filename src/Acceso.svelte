@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ValidacionEdadRegistro from './ValidacionEdadRegistro.svelte';
   import { supabase } from './lib/supabase';
 
   type Rol = 'cliente' | 'cuidador';
@@ -255,6 +256,8 @@
     }
   }
 </script>
+
+<ValidacionEdadRegistro />
 
 <svelte:head>
   <title>PATAFIEL · Tu perro en buenas manos</title>

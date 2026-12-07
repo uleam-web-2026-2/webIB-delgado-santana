@@ -29,6 +29,7 @@
   let horaInicio = $state('');
   let horaFin = $state('');
   let indicaciones = $state('');
+  let metodoPago = $state<'' | 'efectivo' | 'tarjeta'>('');
 
   // Todas las fechas y horas se interpretan en Ecuador (UTC-5).
   function partesEcuador(): { fecha: string; hora: string } {
@@ -200,9 +201,13 @@
       error = 'La hora de finalización debe ser posterior al inicio.';
       return;
     }
+    if (!metodoPago) {
+      error = 'Selecciona efectivo o tarjeta de prueba antes de enviar la solicitud.';
+      return;
+    }
     guardando = true;
     try {
-      const { data, error: fallo } = await supabase.rpc('patafiel_crear_solicitud', {
+      const { data, error: fallo } = await supabase.rpc('patafiel_crear_solicitud_con_pago', {
         p_cuidador_id: cuidadorId,
         p_mascota_id: Number(perroId),
         p_modalidad: modalidad,
@@ -210,7 +215,8 @@
         p_fecha_fin: fechaInicio, // La API conserva el parámetro, pero ambas modalidades son del mismo día.
         p_mensaje: indicaciones.trim(),
         p_hora_inicio: horaInicio,
-        p_hora_fin: horaFin
+        p_hora_fin: horaFin,
+        p_metodo_pago: metodoPago
       });
       if (fallo) throw fallo;
       exito = Number(data);
@@ -227,12 +233,13 @@
     <div class="correcto" role="status">
       <h3>¡Solicitud #{exito} enviada!</h3>
       <p>El cuidador debe revisarla y proponerte un precio. Todavía no hay una contratación confirmada.</p>
+      <p><strong>Método solicitado:</strong> {metodoPago === 'efectivo' ? 'Efectivo' : 'Tarjeta de prueba'}.</p>
       <button type="button" onclick={onVerSolicitudes}>Ir a Mis solicitudes →</button>
     </div>
   {:else}
     <div class="encabezado-form">
       <h3>Solicitar cuidado</h3>
-      <p>El precio se acordará después. No se realiza ningún pago aquí.</p>
+      <p>El precio se acordará después. Elige ahora cómo pagarás al finalizar el servicio; no se cobra al solicitar.</p>
     </div>
     {#if cargando}
       <p role="status">Cargando tus perros…</p>
@@ -281,6 +288,22 @@
           <strong>Duración estimada: {resumenDuracion}</strong>
           <span>Fechas de inicio permitidas: hoy y los próximos 7 días. El cuidador propondrá el precio total.</span>
         </div>
+        <fieldset class="metodo-pago-pedido" aria-describedby="aviso-metodo-solicitud">
+          <legend>¿Cómo deseas pagar el servicio?</legend>
+          <div class="opciones-metodo-pedido">
+            <label class:seleccionado={metodoPago === 'efectivo'}>
+              <input type="radio" name="metodo-solicitud" value="efectivo" bind:group={metodoPago} required />
+              <span aria-hidden="true">💵</span>
+              <span><strong>Efectivo</strong><small>Entrega el dinero al cuidador al finalizar.</small></span>
+            </label>
+            <label class:seleccionado={metodoPago === 'tarjeta'}>
+              <input type="radio" name="metodo-solicitud" value="tarjeta" bind:group={metodoPago} required />
+              <span aria-hidden="true">💳</span>
+              <span><strong>Tarjeta de prueba</strong><small>Pago simulado, sin cobro real.</small></span>
+            </label>
+          </div>
+          <p id="aviso-metodo-solicitud">El cuidador verá tu elección cuando reciba la solicitud y podrá proponerte un precio o rechazarla.</p>
+        </fieldset>
         <label>Indicaciones para el cuidador (opcional)
           <textarea bind:value={indicaciones} maxlength="600" rows="3" placeholder="Qué debe saber sobre el servicio"></textarea>
         </label>
@@ -317,4 +340,17 @@
   .error{color:#a22b2b;font-size:13px;margin:0;overflow-wrap:anywhere}
   .correcto{border-left:4px solid #237c78;padding-left:12px}
   @media(max-width:650px){.fila-dos,.fila-fecha{grid-template-columns:1fr}.formulario-pedido{padding:13px}}
+
+  .metodo-pago-pedido{border:1px solid #c6dfd1;border-radius:12px;background:#fff;padding:13px;margin:0;min-width:0}
+  .metodo-pago-pedido legend{font-size:13px;color:#195f5c;font-weight:800;padding:0 6px}
+  .opciones-metodo-pedido{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .opciones-metodo-pedido label{display:flex;align-items:center;gap:9px;min-width:0;padding:12px;border:1px solid #c6dfd1;border-radius:10px;cursor:pointer;background:#fff}
+  .opciones-metodo-pedido label.seleccionado{border-color:#237c78;background:#e8f3ed}
+  .opciones-metodo-pedido label:focus-within{outline:2px solid #237c78;outline-offset:2px}
+  .opciones-metodo-pedido input{width:auto;min-width:0;flex-shrink:0;accent-color:#237c78}
+  .opciones-metodo-pedido label>span:nth-child(2){font-size:22px}
+  .opciones-metodo-pedido label>span:last-child{display:grid;gap:3px;min-width:0}
+  .opciones-metodo-pedido small{font-size:11px;font-weight:450;color:#526966;line-height:1.4}
+  .metodo-pago-pedido p{margin:10px 0 0;font-size:12px;line-height:1.5;color:#526966;font-weight:450}
+  @media(max-width:650px){.opciones-metodo-pedido{grid-template-columns:1fr}}
 </style>
