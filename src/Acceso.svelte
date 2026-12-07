@@ -1,5 +1,4 @@
 <script lang="ts">
-  import ValidacionEdadRegistro from './ValidacionEdadRegistro.svelte';
   import { supabase } from './lib/supabase';
 
   type Rol = 'cliente' | 'cuidador';
@@ -37,14 +36,54 @@
   let motivo = $state('');
   let aceptaNormas = $state(false);
 
+  // Rango permitido: desde el cumpleaños 18 hasta el último día con 120 años.
+  // La validación también se ejecuta antes de enviar el registro a Supabase.
+  function formatoFechaLocal(fecha: Date): string {
+    const anio = fecha.getFullYear();
+    const mes = String(fecha.getMonth() + 1).padStart(2, '0');
+    const dia = String(fecha.getDate()).padStart(2, '0');
+    return `${anio}-${mes}-${dia}`;
+  }
+
+  const hoyParaRegistro = new Date();
+  const fechaNacimientoMaxima = formatoFechaLocal(
+    new Date(hoyParaRegistro.getFullYear() - 18, hoyParaRegistro.getMonth(), hoyParaRegistro.getDate())
+  );
+  const fechaNacimientoMinima = formatoFechaLocal(
+    new Date(hoyParaRegistro.getFullYear() - 121, hoyParaRegistro.getMonth(), hoyParaRegistro.getDate() + 1)
+  );
+
   function calcularEdad(fechaISO: string): number {
-    const fecha = new Date(`${fechaISO}T12:00:00`);
-    if (Number.isNaN(fecha.getTime())) return -1;
+    const partes = /^(\d{4})-(\d{2})-(\d{2})$/.exec(fechaISO);
+    if (!partes) return -1;
+    const anio = Number(partes[1]);
+    const mes = Number(partes[2]);
+    const dia = Number(partes[3]);
+    const fecha = new Date(anio, mes - 1, dia);
+    // new Date() normaliza fechas imposibles como 31 de febrero: rechazarlas.
+    if (fecha.getFullYear() !== anio || fecha.getMonth() !== mes - 1 || fecha.getDate() !== dia) return -1;
     const hoy = new Date();
-    let edad = hoy.getFullYear() - fecha.getFullYear();
-    if (hoy.getMonth() < fecha.getMonth() ||
-        (hoy.getMonth() === fecha.getMonth() && hoy.getDate() < fecha.getDate())) edad--;
+    if (fecha.getTime() > hoy.getTime()) return -1;
+    let edad = hoy.getFullYear() - anio;
+    if (hoy.getMonth() + 1 < mes || (hoy.getMonth() + 1 === mes && hoy.getDate() < dia)) edad--;
     return edad;
+  }
+
+  function validarEdadRegistro(): boolean {
+    if (!fechaNacimiento.trim()) {
+      error = 'Selecciona tu fecha de nacimiento.';
+      return false;
+    }
+    const edad = calcularEdad(fechaNacimiento);
+    if (edad < 0) {
+      error = 'Ingresa una fecha de nacimiento válida que no sea futura.';
+      return false;
+    }
+    if (edad < 18 || edad > 120) {
+      error = 'Para registrarte en PATAFIEL debes tener entre 18 y 120 años.';
+      return false;
+    }
+    return true;
   }
 
   function validarPaso1Cuidador(): boolean {
@@ -53,10 +92,7 @@
       error = 'La cédula debe contener 10 dígitos.';
       return false;
     }
-    if (calcularEdad(fechaNacimiento) < 18) {
-      error = 'Para registrarte como cuidador debes tener al menos 18 años.';
-      return false;
-    }
+    if (!validarEdadRegistro()) return false;
     if (!zona.trim()) {
       error = 'Indica tu sector o zona de residencia.';
       return false;
@@ -180,6 +216,10 @@
     error = '';
     aviso = '';
     if (!validarDatosBasicos()) return;
+    if (!validarEdadRegistro()) {
+      if (rol === 'cuidador') paso = 1;
+      return;
+    }
     if (rol === 'cuidador') {
       if (!validarPaso1Cuidador()) { paso = 1; return; }
       if (!experienciaPrevia || !rangoExperiencia || !tamanosSeleccionados.length ||
@@ -201,11 +241,12 @@
         nombre: `${nombres.trim()} ${apellidos.trim()}`,
         // Los campos se conservan por separado en los metadatos de registro.
         nombres: nombres.trim(), apellidos: apellidos.trim(),
-        telefono: telefono.trim(), ciudad: ciudad.trim()
+        telefono: telefono.trim(), ciudad: ciudad.trim(),
+        fecha_nacimiento: fechaNacimiento
       };
       if (rol === 'cuidador') {
         Object.assign(metadata, {
-          cedula: cedula.trim(), fecha_nacimiento: fechaNacimiento,
+          cedula: cedula.trim(),
           zona: zona.trim(), experiencia_previa: experienciaPrevia === 'si',
           experiencia_rango: rangoExperiencia,
           tamanos_perros: tamanosSeleccionados.join(','),
@@ -256,8 +297,6 @@
     }
   }
 </script>
-
-<ValidacionEdadRegistro />
 
 <svelte:head>
   <title>PATAFIEL · Tu perro en buenas manos</title>
@@ -358,11 +397,15 @@
             {#if rol === 'cuidador'}
               <div class="dos-columnas">
                 <div><label for="cedula">Cédula (10 dígitos)</label><input id="cedula" type="text" inputmode="numeric" pattern="[0-9]{10}" maxlength="10" bind:value={cedula} autocomplete="off" placeholder="Solo números" required /></div>
-                <div><label for="nacimiento">Fecha de nacimiento</label><input id="nacimiento" type="date" bind:value={fechaNacimiento} autocomplete="bday" required /></div>
+                <div><label for="nacimiento">Fecha de nacimiento</label><input id="nacimiento" type="date" bind:value={fechaNacimiento} min={fechaNacimientoMinima} max={fechaNacimientoMaxima} autocomplete="bday" aria-describedby="ayuda-nacimiento" required /></div>
               </div>
               <label for="zona">Sector o zona de residencia</label>
               <input id="zona" bind:value={zona} placeholder="Ej. Tarqui, Manta centro..." required />
-              <p class="nota-privacidad">Tu cédula y fecha de nacimiento son privadas. El registro no supone que tu identidad esté verificada.</p>
+              <p class="nota-privacidad" id="ayuda-nacimiento">Debes tener entre 18 y 120 años. Tu cédula y fecha de nacimiento son privadas; el registro no verifica tu identidad.</p>
+            {:else}
+              <label for="nacimiento">Fecha de nacimiento</label>
+              <input id="nacimiento" type="date" bind:value={fechaNacimiento} min={fechaNacimientoMinima} max={fechaNacimientoMaxima} autocomplete="bday" aria-describedby="ayuda-nacimiento" required />
+              <p class="nota-privacidad" id="ayuda-nacimiento">Debes tener entre 18 y 120 años. Esta fecha se utiliza para validar tu edad.</p>
             {/if}
             <label for="correo-reg">Correo electrónico</label><input id="correo-reg" type="email" bind:value={correo} autocomplete="email" placeholder="nombre@correo.com" required />
             <div class="dos-columnas">

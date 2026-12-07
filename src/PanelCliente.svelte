@@ -7,6 +7,7 @@
   import MisPerros from './MisPerros.svelte';
   import BuscarCuidadores from './BuscarCuidadores.svelte';
   import ActividadCliente from './ActividadCliente.svelte';
+  import PerfilCliente from './PerfilCliente.svelte';
 
   let { usuario }: { usuario: User } = $props();
 
@@ -191,8 +192,7 @@
 
     {:else if ruta === '#/cliente/perfil'}
       <button class="volver" onclick={() => navegar('#/cliente/inicio')}>← Volver al inicio</button>
-      <section class="pagina-titulo"><p class="eyebrow">TU CUENTA</p><h1>Mi perfil</h1><p>Podrás consultar y actualizar tus datos de contacto desde aquí.</p></section>
-      <section class="pendiente"><span class="pendiente-icono">👤</span><h2>Tu información personal</h2><p>La edición segura de perfil se habilitará en una siguiente etapa. Tu sesión y el inicio de sesión actual no cambian.</p><button class="boton boton-oscuro" onclick={() => navegar('#/cliente/inicio')}>Volver al inicio →</button></section>
+      <PerfilCliente />
     {/if}
   </main>
 
