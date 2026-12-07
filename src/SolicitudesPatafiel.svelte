@@ -402,11 +402,16 @@
     }, 'Solicitud cancelada.');
   }
   function cancelarReserva(s: Solicitud) {
-    if (!empiezaEnFuturo(s)) return;
-    if (!confirm('¿Cancelar este acuerdo programado? Se liberará la reserva. No se procesa ningún reembolso desde PATAFIEL.')) return;
+    // La hora prevista no equivale al inicio real. El acuerdo puede cancelarse
+    // mientras siga confirmado y el cuidador no haya iniciado el servicio.
+    if (s.estado !== 'confirmada' || s.inicio_real) {
+      error = 'Solo puedes cancelar un acuerdo confirmado que aún no haya comenzado.';
+      return;
+    }
+    if (!confirm('¿Cancelar este acuerdo? El cuidador será liberado y la reserva quedará como cancelada. No se procesa ningún reembolso desde PATAFIEL.')) return;
     void accion(s.solicitud_id, 'patafiel_cancelar_acuerdo_programado', {
       p_solicitud_id: s.solicitud_id
-    }, 'Reserva programada cancelada.');
+    }, 'Acuerdo cancelado correctamente.');
   }
   function iniciar(s: Solicitud) {
     if (!inicioAlcanzado(s)) {
@@ -426,17 +431,13 @@
     }, 'Reserva cerrada como «No realizada».');
   }
   function finalizar(s: Solicitud) {
-    if (!puedeFinalizar(s)) {
-      const fin = finMinimoDesdeInicioReal(s);
-      error = fin
-        ? `El servicio debe completar la duración acordada. Podrás finalizarlo desde ${horaRealVisible(fin.toISOString())}.`
-        : 'Debes esperar hasta completar el horario correspondiente.';
-      return;
-    }
-    if (!confirm('¿Marcar este servicio como finalizado?')) return;
-    void accion(s.solicitud_id, 'patafiel_finalizar_servicio', {
+    // Solo el cuidador asignado puede finalizar un servicio realmente iniciado.
+    // Supabase también comprueba estas condiciones antes de modificar el estado.
+    if (rol !== 'cuidador' || s.modalidad === null || s.estado !== 'en_progreso') return;
+    if (!confirm(`¿Confirmas que ${s.mascota_nombre} ya fue entregado al cliente y que el servicio terminó?\n\nPuedes finalizar antes de la hora prevista. La tarifa acordada se mantiene y el pago seguirá pendiente hasta confirmarse según el método elegido.`)) return;
+    void accion(s.solicitud_id, 'patafiel_finalizar_servicio_anticipado', {
       p_solicitud_id: s.solicitud_id
-    }, 'Servicio marcado como completado.');
+    }, 'Servicio finalizado. El pago continuará pendiente hasta su confirmación.');
   }
 </script>
 
@@ -619,8 +620,7 @@
             <div class="acciones"><button type="button" class="secundario" disabled={procesandoId !== null} onclick={() => cancelar(s)}>Cancelar petición</button></div>
           {:else if s.estado === 'confirmada' && s.modalidad !== null}
             {#if empiezaEnFuturo(s)}
-              <p class="aviso-espera">Acuerdo confirmado para el {s.fecha_inicio} a las {horaVisible(s.hora_inicio)}. Todavía puedes cancelar esta reserva antes del inicio previsto.</p>
-              <div class="acciones"><button type="button" class="secundario" disabled={procesandoId !== null} onclick={() => cancelarReserva(s)}>Cancelar reserva programada</button></div>
+              <p class="aviso-espera">Acuerdo confirmado para el {s.fecha_inicio} a las {horaVisible(s.hora_inicio)}. Puedes cancelar mientras el cuidador no haya iniciado realmente el servicio.</p>
             {:else if s.hora_inicio && s.hora_fin}
               <p class="aviso-espera">La hora acordada ya llegó. El acuerdo sigue vigente aunque exista un retraso; se registrará el inicio real cuando el cuidador reciba al perro.</p>
               {#if rol === 'cuidador'}
@@ -637,14 +637,13 @@
               <p class="aviso-espera">Registro anterior sin horas: puedes finalizarlo según las reglas originales.</p>
               <div class="acciones"><button type="button" class="primario" disabled={procesandoId !== null} onclick={() => finalizar(s)}>Marcar como finalizado</button></div>
             {/if}
+            {#if !s.inicio_real}
+              <div class="acciones"><button type="button" class="secundario" disabled={procesandoId !== null} onclick={() => cancelarReserva(s)}>Cancelar reserva</button></div>
+            {/if}
           {:else if s.estado === 'en_progreso' && s.modalidad !== null}
             {#if rol === 'cuidador'}
-              {#if puedeFinalizar(s)}
-                <p class="aviso-espera">El servicio ya ha cumplido su duración acordada. Márcalo como finalizado cuando hayas entregado al perro.</p>
-                <div class="acciones"><button type="button" class="primario" disabled={procesandoId !== null} onclick={() => finalizar(s)}>✓ Finalizar servicio</button></div>
-              {:else}
-                <p class="aviso-espera">Servicio en curso. {explicacionFin(s)}</p>
-              {/if}
+              <p class="aviso-espera">Cuando hayas entregado a {s.mascota_nombre}, puedes finalizar el servicio aunque falte tiempo para la hora prevista. El precio acordado no cambia y el pago se gestiona por separado.</p>
+              <div class="acciones"><button type="button" class="primario" disabled={procesandoId !== null} onclick={() => finalizar(s)}>✓ Finalizar servicio</button></div>
             {:else}
               <p class="aviso-espera">El cuidador ha iniciado el servicio. Puedes consultar la hora real de inicio desde aquí.</p>
             {/if}

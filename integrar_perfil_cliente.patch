@@ -1,0 +1,12 @@
+--- a/src/PanelCliente.svelte
++++ b/src/PanelCliente.svelte
+@@ -9,2 +9,3 @@
+   import ActividadCliente from './ActividadCliente.svelte';
++  import PerfilCliente from './PerfilCliente.svelte';
+ 
+@@ -193,4 +194,3 @@
+       <button class="volver" onclick={() => navegar('#/cliente/inicio')}>← Volver al inicio</button>
+-      <section class="pagina-titulo"><p class="eyebrow">TU CUENTA</p><h1>Mi perfil</h1><p>Podrás consultar y actualizar tus datos de contacto desde aquí.</p></section>
+-      <section class="pendiente"><span class="pendiente-icono">👤</span><h2>Tu información personal</h2><p>La edición segura de perfil se habilitará en una siguiente etapa. Tu sesión y el inicio de sesión actual no cambian.</p><button class="boton boton-oscuro" onclick={() => navegar('#/cliente/inicio')}>Volver al inicio →</button></section>
++      <PerfilCliente />
+     {/if}
