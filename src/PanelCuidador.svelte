@@ -13,7 +13,6 @@
   let estado = $state<Disponibilidad>('inactivo');
   let guardando = $state(false);
   let cargando = $state(true);
-  let verificado = $state(false);
   let mensaje = $state('');
   let errorCarga = $state('');
   let zona = $state('');
@@ -107,7 +106,7 @@
         ciudad = String(perfil.ciudad ?? usuario.user_metadata?.ciudad ?? '');
         const { data: cuidador, error } = await supabase
           .from('cuidadores')
-          .select('estado_disponibilidad, verificado, zona_cobertura, experiencia_rango, experiencia_anios, modalidad, tamanos_perros, descripcion')
+          .select('estado_disponibilidad, zona_cobertura, experiencia_rango, experiencia_anios, modalidad, tamanos_perros, descripcion')
           .eq('usuario_id', perfil.id)
           .single();
         if (!montado) return;
@@ -118,7 +117,6 @@
         const disponibilidad = String(cuidador.estado_disponibilidad ?? 'inactivo');
         estado = disponibilidad === 'activo' || disponibilidad === 'ocupado'
           ? disponibilidad : 'inactivo';
-        verificado = cuidador.verificado === true;
         zona = String(cuidador.zona_cobertura ?? '');
         experienciaTexto = cuidador.experiencia_rango
           ? (rangos[cuidador.experiencia_rango] ?? 'Por completar')
@@ -240,7 +238,6 @@
             <button class="btn-accion" onclick={alternar} disabled={guardando || cargando || !!errorCarga || estado === 'ocupado'}>
               {cargando ? 'Cargando…' : guardando ? 'Guardando…' : estado === 'ocupado' ? 'Servicio en curso' : estado === 'activo' ? 'Pausar disponibilidad' : 'Activar disponibilidad'}
             </button>
-            <p class="nota-breve">Tu estado se guarda automáticamente. Estar activo no significa tener la identidad verificada.</p>
             {#if mensaje}<p class="aviso" role="status">{mensaje}</p>{/if}
             {#if errorCarga}<p class="error" role="alert">{errorCarga}</p>{/if}
           </div>
@@ -294,7 +291,7 @@
         }}
       />
       <div class="perfil-grid">
-        <section class="panel"><h2>Información básica</h2><div class="datos perfil-datos"><div><span>Nombre</span><strong>{nombre}</strong></div><div><span>Ciudad</span><strong>{ciudad || 'Por completar'}</strong></div><div><span>Zona de atención</span><strong>{zona || 'Por completar'}</strong></div><div><span>Experiencia</span><strong>{experienciaTexto || 'Por completar'}</strong></div></div><p class="verificacion">{verificado ? 'Verificado' : 'Verificación pendiente'}</p></section>
+        <section class="panel"><h2>Información básica</h2><div class="datos perfil-datos"><div><span>Nombre</span><strong>{nombre}</strong></div><div><span>Ciudad</span><strong>{ciudad || 'Por completar'}</strong></div><div><span>Zona de atención</span><strong>{zona || 'Por completar'}</strong></div><div><span>Experiencia</span><strong>{experienciaTexto || 'Por completar'}</strong></div></div></section>
         <section class="panel"><h2>Servicios y preferencias</h2><h3 class="subheading">Modalidades</h3><div class="chips">{#each servicios as servicio}<span class="chip">{traducirServicio(servicio)}</span>{:else}<p class="vacio">Sin modalidades registradas</p>{/each}</div><h3 class="subheading">Tamaños de perros</h3><div class="chips">{#each tamanos as tamano}<span class="chip">{traducirTamano(tamano)}</span>{:else}<p class="vacio">Sin tamaños registrados</p>{/each}</div><h3 class="subheading">Sobre tu experiencia</h3><p class="descripcion">{descripcion || 'Sin descripción registrada'}</p></section>
       </div>
       <p class="privacidad">Tus datos de identidad privada, como cédula y fecha de nacimiento, no se muestran en este panel. Puedes editar tus datos profesionales mediante el formulario superior.</p>
@@ -350,7 +347,6 @@
   .zona-perfil { border-top:4px solid #f4be77; }
   .centro-columnas h2 { font-size:21px; margin-bottom:10px; }
   .zona-estado .explicacion { min-height:0; margin:12px 0 16px; line-height:1.55; }
-  .zona-estado .nota-breve { color:#405558; font-size:12px; line-height:1.5; margin:12px 0 0; }
   .zona-perfil .datos { grid-template-columns:repeat(3,minmax(0,1fr)); gap:13px; margin-top:10px; }
   .zona-perfil .avatar { width:43px; height:43px; font-size:22px; }
   .panel { border:1px solid #d5e6db; border-radius:20px; background:white; padding:25px; min-width:0; box-shadow:0 8px 22px rgba(19,67,61,.04); }
@@ -371,7 +367,6 @@
   .datos div { display:flex; flex-direction:column; gap:6px; }
   .datos span { font-size:12px; color:#5c7275; }
   .datos strong { color:#22363a; font-size:13px; overflow-wrap:anywhere; }
-  .verificacion { margin:19px 0; background:#fff2dc; color:#664d2d; border-radius:11px; font-size:12px; line-height:1.5; padding:11px 14px; }
   .btn-secundario { background:#e6f3ed; border:1px solid #c5dcd1; color:#195f5c; border-radius:10px; padding:10px 14px; font-weight:800; font-size:13px; cursor:pointer; }
   .btn-secundario span { margin-left:8px; }
   .perfil-modalidades { border-top:1px solid #e4eee8; padding-top:14px; margin-top:16px; }

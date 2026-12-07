@@ -14,7 +14,7 @@
 
   let { usuario, onGuardado }: {
     usuario: User;
-    onGuardado?: (datos: DatosPerfilCuidador) => void;
+    onGuardado?: (datos: DatosPerfilCuidador) => void | Promise<void>;
   } = $props();
 
   let editando = $state(false);
@@ -41,6 +41,27 @@
   function aLista(valor: unknown): string[] {
     if (typeof valor !== 'string') return [];
     return [...new Set(valor.split(',').map((v) => v.trim()).filter(Boolean))];
+  }
+
+
+  // Supabase puede devolver errores PostgREST como objetos simples, no como Error.
+  // Se conserva el mensaje real para poder identificar por qué falló el guardado.
+  function describirError(fallo: unknown): string {
+    if (fallo instanceof Error) return fallo.message;
+    if (typeof fallo === 'string' && fallo.trim()) return fallo;
+
+    if (fallo !== null && typeof fallo === 'object') {
+      const detalle = fallo as Record<string, unknown>;
+      const textos = [detalle.message, detalle.details, detalle.hint]
+        .filter((valor): valor is string => typeof valor === 'string' && valor.trim().length > 0);
+      const codigo = typeof detalle.code === 'string' && detalle.code
+        ? ` [${detalle.code}]`
+        : '';
+      if (textos.length) return textos.join(' · ') + codigo;
+      if (codigo) return `Supabase rechazó la operación${codigo}`;
+    }
+
+    return 'La operación no se completó. Revisa el error en la consola.';
   }
 
   let valoresGuardados: DatosPerfilCuidador | null = null;
@@ -87,7 +108,8 @@
       usarValores(datos);
       editando = true;
     } catch (e) {
-      error = e instanceof Error ? e.message : 'No se pudo cargar el perfil.';
+      console.error('PATAFIEL - Error al cargar datos del cuidador:', e);
+      error = `No se pudo cargar el perfil: ${describirError(e)}`;
     } finally {
       cargando = false;
     }
@@ -136,12 +158,21 @@
         p_descripcion: datos.descripcion
       });
       if (problema) throw problema;
+
+      // La actualización en Supabase ya se confirmó.
       valoresGuardados = datos;
-      onGuardado?.(datos);
       editando = false;
       aviso = 'Tu perfil profesional se actualizó correctamente.';
+
+      // Un fallo al refrescar el panel no debe presentarse como fallo al guardar.
+      try {
+        await onGuardado?.(datos);
+      } catch (errorActualizacion) {
+        console.warn('Se guardó el perfil, pero falló la actualización de la vista:', errorActualizacion);
+      }
     } catch (e) {
-      error = e instanceof Error ? e.message : 'No se pudo guardar el perfil.';
+      console.error('PATAFIEL - Error real al guardar el perfil del cuidador:', e);
+      error = `No se pudo guardar el perfil: ${describirError(e)}`;
     } finally {
       guardando = false;
     }
