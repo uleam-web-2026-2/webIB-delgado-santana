@@ -174,6 +174,7 @@
       .from('mascotas')
       .select('id, nombre, raza, edad_anios, observaciones, tamano, sexo, nivel_energia, personalidad, convivencia_perros, foto_path')
       .eq('usuario_id', id)
+      .eq('archivado', false)
       .order('id', { ascending: false });
     if (problema) {
       error = 'No se pudieron cargar tus perros. Verifica tu conexión y los permisos de Supabase.';
@@ -322,32 +323,47 @@
 
   async function eliminar(perro: Perro) {
     if (usuarioId === null || borrandoId !== null) return;
-    const confirmado = window.confirm(`¿Eliminar a ${perro.nombre} de tus perros registrados?`);
+
+    const confirmado = window.confirm(
+      `¿Retirar a ${perro.nombre} de Mis perros? ` +
+      'Si tiene solicitudes finalizadas o canceladas, conservaremos su historial de servicios.'
+    );
     if (!confirmado) return;
+
     error = '';
     aviso = '';
     borrandoId = perro.id;
+
     try {
-      const { data, error: problema } = await supabase
-        .from('mascotas').delete().eq('id', perro.id).eq('usuario_id', usuarioId)
-        .select('id').maybeSingle();
-      if (problema || !data) {
-        error = problema?.code === '23503'
-          ? 'Este perro está relacionado con una solicitud y no se puede eliminar sin revisar primero ese historial.'
-          : 'No se pudo eliminar: ' + (problema?.message ?? 'El registro no fue modificado.');
-      } else {
-        // El borrado de la BD es primero para no perder una foto si existe historial.
-        if (perro.foto_path?.startsWith(`${usuario.id}/${perro.id}/`)) {
-          const { error: problemaFoto } = await supabase.storage
-            .from(BUCKET_FOTOS).remove([perro.foto_path]);
-          if (problemaFoto) console.warn('No se eliminó el archivo de foto:', problemaFoto.message);
-        }
-        if (editandoId === perro.id) limpiarFormulario();
-        await cargarPerros(usuarioId);
-        if (!error) aviso = `${perro.nombre} fue eliminado de tu perfil.`;
+      // El servidor comprueba la propiedad, los servicios activos y las referencias.
+      // Sin historial elimina la ficha; con historial la archiva sin borrar servicios.
+      const { data: resultado, error: problema } = await supabase.rpc(
+        'patafiel_retirar_mascota',
+        { p_mascota_id: perro.id }
+      );
+      if (problema) throw problema;
+      if (resultado !== 'archivada' && resultado !== 'eliminada') {
+        throw new Error('Supabase no confirmó el retiro del perro.');
       }
-    } catch {
-      error = 'No se pudo eliminar. Revisa tu conexión e inténtalo nuevamente.';
+
+      // La fotografía se conserva cuando existe historial; se borra solo
+      // si se eliminó definitivamente una mascota sin solicitudes.
+      if (resultado === 'eliminada' && perro.foto_path?.startsWith(`${usuario.id}/${perro.id}/`)) {
+        const { error: problemaFoto } = await supabase.storage
+          .from(BUCKET_FOTOS).remove([perro.foto_path]);
+        if (problemaFoto) console.warn('No se pudo limpiar la fotografía del perro:', problemaFoto.message);
+      }
+
+      if (editandoId === perro.id) limpiarFormulario();
+      await cargarPerros(usuarioId);
+      if (!error) {
+        aviso = resultado === 'archivada'
+          ? `${perro.nombre} se retiró de Mis perros. Su historial de servicios se conserva.`
+          : `${perro.nombre} fue eliminado de tu perfil.`;
+      }
+    } catch (e) {
+      console.error('Error retirando mascota:', e);
+      error = e instanceof Error ? e.message : 'No se pudo retirar el perro.';
     } finally {
       borrandoId = null;
     }

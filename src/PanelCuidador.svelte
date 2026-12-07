@@ -294,7 +294,7 @@
         <section class="panel"><h2>Información básica</h2><div class="datos perfil-datos"><div><span>Nombre</span><strong>{nombre}</strong></div><div><span>Ciudad</span><strong>{ciudad || 'Por completar'}</strong></div><div><span>Zona de atención</span><strong>{zona || 'Por completar'}</strong></div><div><span>Experiencia</span><strong>{experienciaTexto || 'Por completar'}</strong></div></div></section>
         <section class="panel"><h2>Servicios y preferencias</h2><h3 class="subheading">Modalidades</h3><div class="chips">{#each servicios as servicio}<span class="chip">{traducirServicio(servicio)}</span>{:else}<p class="vacio">Sin modalidades registradas</p>{/each}</div><h3 class="subheading">Tamaños de perros</h3><div class="chips">{#each tamanos as tamano}<span class="chip">{traducirTamano(tamano)}</span>{:else}<p class="vacio">Sin tamaños registrados</p>{/each}</div><h3 class="subheading">Sobre tu experiencia</h3><p class="descripcion">{descripcion || 'Sin descripción registrada'}</p></section>
       </div>
-      <p class="privacidad">Tus datos de identidad privada, como cédula y fecha de nacimiento, no se muestran en este panel. Puedes editar tus datos profesionales mediante el formulario superior.</p>
+      
     {:else if ruta === '#/cuidador/solicitudes'}
       <SolicitudesPatafiel rol="cuidador" separarHistorial={true} onActualizar={() => { void actualizarEstadoActual(); }} />
 
